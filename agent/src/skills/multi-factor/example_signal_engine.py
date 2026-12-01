@@ -169,7 +169,7 @@ class SignalEngine:
 
 
 if __name__ == "__main__":
-    import requests
+    from src.data_gateway.reads import public_http_get
 
     def _fetch_yahoo(symbol: str, interval: str = "1d", range_: str = "2y") -> pd.DataFrame:
         """从 Yahoo Finance 获取 K 线数据。
@@ -182,7 +182,7 @@ if __name__ == "__main__":
         Returns:
             OHLCV DataFrame。
         """
-        resp = requests.get(
+        resp = public_http_get(
             f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}",
             params={"range": range_, "interval": interval},
             headers={"User-Agent": "Mozilla/5.0"},

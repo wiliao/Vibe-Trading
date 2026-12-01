@@ -253,3 +253,18 @@ describe("downsampleDates", () => {
     expect(result).not.toBe(dates);
   });
 });
+
+// Removed-market and unknown suffixes must not be claimed by a surviving
+// market: they fall through to "other", while US/CA exchange suffixes keep
+// their classification.
+describe("removed-market and case-insensitive classification", () => {
+  it.each(["FOO.XX", "BAR.YY", "BAZ.ZZZ", "12345", "BTC-USD"])(
+    "classifies unrecognised %s as other",
+    (symbol) => {
+      expect(classifyAssetClass(symbol)).toBe("other");
+    },
+  );
+  it.each(["  aapl.us ", "td.to", "shop.v"])("classifies %s case-insensitively", (symbol) => {
+    expect(["us_equity", "ca_equity"]).toContain(classifyAssetClass(symbol));
+  });
+});

@@ -8,7 +8,7 @@ from typing import Optional
 
 import numpy as np
 import pandas as pd
-import requests
+from src.data_gateway.reads import public_http_get
 
 
 BASE_URL = "https://query1.finance.yahoo.com/v8/finance/chart"
@@ -28,7 +28,7 @@ def fetch_minute_candles(
         OHLCV DataFrame，index 为 datetime。None 表示获取失败。
     """
     span_days = max(1, int(np.ceil(limit * 5 / 60 / 6.5)) + 1)
-    resp = requests.get(
+    resp = public_http_get(
         f"{BASE_URL}/{symbol}",
         params={"range": f"{span_days}d", "interval": bar},
         headers={"User-Agent": "Mozilla/5.0"},

@@ -18,6 +18,7 @@ from typing import Any
 
 from backtest.loaders import sec_frames
 from backtest.loaders.sec_edgar_client import cik_for, get_company_facts
+from src.data_gateway.reads import public_data_read
 from src.agent.tools import BaseTool
 from src.tools._result_paging import fit_records
 
@@ -481,6 +482,7 @@ class FinancialStatementsTool(BaseTool):
         "required": ["code"],
     }
 
+    @public_data_read()
     def execute(self, **kwargs: Any) -> str:
         """Validate inputs, fetch the statement, and return a JSON envelope.
 

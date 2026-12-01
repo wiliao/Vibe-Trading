@@ -67,8 +67,37 @@ describe("SourcePrioritySettings", () => {
     apiMock.getDataSourceSettings.mockResolvedValue(dataSourceSettings());
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
+    await i18n.changeLanguage("en");
+  });
+
+  it.each([
+    ["en", "Canada Equities"], ["zh-CN", "加拿大股票"],
+    ["ja", "カナダ株"], ["ko", "캐나다 주식"],
+    ["ar", "الأسهم الكندية"], ["fa", "سهام کانادا"],
+    ["es", "Acciones de Canadá"], ["de", "Kanada-Aktien"],
+    ["pt-BR", "Ações do Canadá"], ["id", "Saham Kanada"],
+    ["tr", "Kanada hisseleri"],
+  ])("renders the Canada source-order option in %s", async (language, label) => {
+    await i18n.changeLanguage(language);
+    const settings = dataSourceSettings();
+    settings.source_orders = [{
+      market: "ca_equity",
+      env_var: "MARKET_DATA_ORDER_CA_EQUITY",
+      default_order: ["yahoo", "yfinance", "local"],
+      effective_order: ["yahoo", "yfinance", "local"],
+      override: null,
+      override_invalid: false,
+    }];
+    apiMock.getDataSourceSettings.mockResolvedValue(settings);
+    render(<SourcePrioritySettings />);
+
+    const option = await screen.findByRole("option", { name: label });
+    expect(option).toHaveValue("ca_equity");
+    expect(option).not.toHaveTextContent("ca_equity");
+    expect(screen.getByRole("combobox")).toHaveValue("ca_equity");
+    expect(screen.getByText("yahoo")).toBeInTheDocument();
   });
 
   it("renders the default order for the first market with boundary-disabled reordering", async () => {

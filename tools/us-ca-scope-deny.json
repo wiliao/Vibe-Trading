@@ -55,118 +55,71 @@
   ],
   "allow": [
     {
-      "path": "agent/src/tools/qveris_tool.py",
-      "tokens": ["qveris"],
-      "reason": "QVeris survives the refactor as a paid tool marketplace (not a data source); this module implements its search/inspect/execute tools."
-    },
-    {
-      "path": "agent/src/api/qveris_routes.py",
-      "tokens": ["qveris"],
-      "reason": "REST routes for the surviving QVeris marketplace settings and credit status."
-    },
-    {
-      "path": "agent/src/config/env_schema.py",
-      "tokens": ["qveris"],
-      "reason": "QVERIS_API_KEY / QVERIS_BASE_URL are live settings fields read by the surviving QVeris marketplace tools."
-    },
-    {
-      "path": "agent/src/api/settings_routes.py",
-      "tokens": ["qveris"],
-      "reason": "The settings API reports QVERIS_API_KEY credential status for the surviving QVeris marketplace."
-    },
-    {
-      "path": "agent/src/core/runner.py",
-      "tokens": ["qveris"],
-      "reason": "The agent sandbox must re-expose ~/.vibe-trading/qveris.json so the surviving QVeris marketplace tools stay configured."
-    },
-    {
-      "path": "agent/src/skills/qveris/SKILL.md",
-      "tokens": ["qveris"],
-      "reason": "Bundled skill documentation for the surviving QVeris marketplace."
-    },
-    {
-      "path": "agent/src/skills/qveris/references/coverage.md",
-      "tokens": ["qveris"],
-      "reason": "Bundled QVeris marketplace coverage reference."
-    },
-    {
-      "path": "agent/src/skills/qveris/references/rest-api.md",
-      "tokens": ["qveris"],
-      "reason": "Bundled QVeris marketplace REST API reference."
-    },
-    {
-      "path": "frontend/src/components/settings/QVerisSettings.tsx",
-      "tokens": ["qveris"],
-      "reason": "Settings UI for the surviving QVeris marketplace (paid mode, API key, credit balance)."
-    },
-    {
-      "path": "frontend/src/pages/Settings.tsx",
-      "tokens": ["qveris"],
-      "reason": "Settings page mounts the surviving QVeris marketplace card."
-    },
-    {
-      "path": "frontend/src/pages/__tests__/SettingsQVeris.test.tsx",
-      "tokens": ["qveris"],
-      "reason": "Tests for the surviving QVeris marketplace settings card."
-    },
-    {
-      "path": "frontend/src/pages/__tests__/SettingsClaudeCliModels.test.tsx",
-      "tokens": ["qveris"],
-      "reason": "Mocks the surviving QVeris marketplace card so this test can exercise the Claude CLI model selector on the settings page."
-    },
-    {
       "path": "frontend/src/i18n/locales/*.json",
-      "tokens": ["qveris"],
+      "tokens": [
+        "qveris"
+      ],
       "reason": "User-facing copy for the surviving QVeris marketplace (one qveris string block per locale)."
     },
     {
       "path": "agent/src/tools/symbol_search_tool.py",
-      "tokens": ["binance", "okx", "mt5"],
+      "tokens": [
+        "binance",
+        "okx",
+        "mt5"
+      ],
       "reason": "Two surviving, non-routing uses. (1) Connector-id dispatch: 'binance' and 'mt5' are user-definable local connector plugin ids in _search_selected_connector, and a broker-native MT5 identity must not be substituted by web search. (2) Measurement provenance in the _CRYPTO_USD_BASES comments, which document the venue catalogs that whitelist was checked against. The built-in okx/binance/ccxt loaders and connectors are gone (see agent/scripts/us_ca_prune.py), and the ccxt public-venue catalog path was deleted in Phase 13 together with the ccxt dependency."
     },
     {
       "path": "agent/src/tools/research_papers_tool.py",
-      "tokens": ["hong kong", "shanghai", "shenzhen", "a-share"],
+      "tokens": [
+        "hong kong",
+        "shanghai",
+        "shenzhen",
+        "a-share"
+      ],
       "reason": "This tool tags the *topic* of a research paper, not a tradable market. The refactor plan (Phase 5 table) kept its regional tags and only asked to drop the JP/KR/IN ones, so the China/HK venue names in _MARKET_TERMS are intentional classification vocabulary. 'a-share' is part of the same _MARKET_TERMS topic regex (r\"A[- ]share|Shanghai Stock Exchange|...\")."
     },
     {
       "path": "agent/src/skills/geopolitical-risk/SKILL.md",
-      "tokens": ["shanghai"],
+      "tokens": [
+        "shanghai"
+      ],
       "reason": "Documents the SCFI Shanghai Containerized Freight Index, a macro freight-rate indicator used by geopolitical analysis - not a tradable market or a removed data route."
     },
     {
       "path": "agent/backtest/engines/base.py",
-      "tokens": ["a-share"],
+      "tokens": [
+        "a-share"
+      ],
       "reason": "Refactor archaeology in a docstring: records that the A-share statement-enrichment provider was deleted with the US/CA build. Prose explaining a removal, not a removed market route."
     },
     {
       "path": "agent/backtest/loaders/eastmoney_loader.py",
-      "tokens": ["a-share"],
+      "tokens": [
+        "a-share"
+      ],
       "reason": "Refactor archaeology in a comment: records that the A-share board-lot and HK share declarations left with the removed markets. The loader itself is US-only (markets = {\"us_equity\"})."
     },
     {
       "path": "agent/backtest/loaders/registry.py",
-      "tokens": ["a-share"],
+      "tokens": [
+        "a-share"
+      ],
       "reason": "Refactor archaeology in comments: names the deleted A-share index special case and the A-share dividend convention. No A-share chain or source survives in this module."
     },
     {
-      "path": "agent/backtest/loaders/tiingo_loader.py",
-      "tokens": ["a-share"],
-      "reason": "Refactor archaeology in a comment: lists the symbol shapes this US loader rejects (HK/crypto/A-share). The rejection is the US/CA-correct behaviour."
-    },
-    {
-      "path": "agent/src/agent/grounding/evidence.py",
-      "tokens": ["a-share"],
-      "reason": "Refactor archaeology in a comment: explains that a retained token set holds Chinese TOOL FIELD NAMES from the deleted A-share tools, not answer prose."
-    },
-    {
       "path": "agent/src/api/runs_routes.py",
-      "tokens": ["a-share"],
+      "tokens": [
+        "a-share"
+      ],
       "reason": "Refactor archaeology in docstrings: records that the A-share industry lookup is gone and the field is retained as None for wire compatibility."
     },
     {
       "path": "agent/src/factors/bench_runner_strict.py",
-      "tokens": ["a-share"],
+      "tokens": [
+        "a-share"
+      ],
       "reason": "Module docstring describing the historical Bili_Stock A-share study that motivates the strict benchmark's false-positive controls. Study provenance prose, not a data route."
     }
   ]

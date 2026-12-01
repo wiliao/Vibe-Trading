@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { KeyRound, Loader2, RefreshCw, RotateCcw, Save, Server, SlidersHorizontal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { SoftwareUpdateSettings } from "@/components/settings/SoftwareUpdateSettings";
 import { ChannelSettings } from "@/components/settings/ChannelSettings";
 import { CustomProviderManager } from "@/components/settings/CustomProviderManager";
 import { ModelPicker } from "@/components/settings/ModelPicker";
-import { QVerisSettings } from "@/components/settings/QVerisSettings"; // QVERIS-INTEGRATION
+import { HistoryStorageSettings } from "@/components/settings/HistoryStorageSettings";
 import { SourcePrioritySettings } from "@/components/settings/SourcePrioritySettings";
 import { api, isAuthRequiredError, type LLMProviderOption, type LLMSettings } from "@/lib/api";
 import { getApiAuthKey, setApiAuthKey } from "@/lib/apiAuth";
@@ -65,6 +66,7 @@ export function Settings() {
         setModelOptions(Array.from(new Set([
           llmSettings.model_name,
           llmSettings.providers.find((provider) => provider.name === llmSettings.provider)?.default_model ?? "",
+          ...(llmSettings.providers.find((provider) => provider.name === llmSettings.provider)?.model_options ?? []),
         ].filter(Boolean))));
       })
       .catch((error) => {
@@ -101,7 +103,7 @@ export function Settings() {
       model_name: provider.default_model,
       base_url: provider.default_base_url,
     });
-    setModelOptions([provider.default_model]);
+    setModelOptions(Array.from(new Set([provider.default_model, ...(provider.model_options ?? [])])));
     setModelListHint(null);
   };
 
@@ -116,7 +118,7 @@ export function Settings() {
     });
     setApiKey("");
     setClearApiKey(false);
-    setModelOptions([provider.default_model]);
+    setModelOptions(Array.from(new Set([provider.default_model, ...(provider.model_options ?? [])])));
     setModelListHint(null);
     setEffortLevelsByModel(null);
   };
@@ -142,6 +144,7 @@ export function Settings() {
       setModelOptions(Array.from(new Set([
         form.model_name,
         selectedProvider.default_model,
+        ...(selectedProvider.model_options ?? []),
         ...result.models,
       ].filter(Boolean))));
       setEffortLevelsByModel(result.effort_levels ?? null);
@@ -165,12 +168,13 @@ export function Settings() {
 
   // The CLI reports which models the login can run and the levels each accepts,
   // so fetch that as soon as the provider is shown rather than on a button press.
-  const isClaudeCli = selectedProvider?.auth_type === "claude_cli";
+  const hasAutomaticModelList = selectedProvider?.automatic_model_list
+    ?? (selectedProvider?.auth_type === "claude_cli" || selectedProvider?.name === "openai-codex");
   useEffect(() => {
-    if (isClaudeCli) void refreshModels({ refresh: false });
+    if (hasAutomaticModelList) void refreshModels({ refresh: false });
     // refreshModels reads the form at call time; re-run only when the provider changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isClaudeCli]);
+  }, [hasAutomaticModelList]);
 
   // A model's own levels when the provider reports them, else the provider's.
   const visibleEffortLevels =
@@ -268,9 +272,8 @@ export function Settings() {
           <h1 className="text-2xl font-semibold tracking-tight">{t("settings.title")}</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">{t("settings.subtitle")}</p>
         </div>
+        <SoftwareUpdateSettings />
         {!isDesktop && localApiAccessSection}
-        {/* QVERIS-INTEGRATION */}
-        <QVerisSettings />
         <div className="flex min-h-32 items-center justify-center rounded-lg border bg-card p-5 text-sm text-muted-foreground">
           {settingsLoadError ? (
             <div className="text-center">
@@ -306,10 +309,8 @@ export function Settings() {
         <p className="max-w-3xl text-sm text-muted-foreground">{t("settings.subtitle")}</p>
       </div>
 
+      <SoftwareUpdateSettings />
       {!isDesktop && localApiAccessSection}
-
-      {/* QVERIS-INTEGRATION */}
-      <QVerisSettings />
 
       <ChannelSettings />
 
@@ -318,7 +319,7 @@ export function Settings() {
         <p className="max-w-3xl text-sm text-muted-foreground">{t("settings.llmSettingsDesc")}</p>
       </div>
 
-      {/* Column ratio matches the QVeris and data-source sections so the
+      {/* Column ratio matches the data-source section so the
           card seams align down the page. */}
       <form onSubmit={submit} className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)]">
         <section className="rounded-lg border bg-card p-5 shadow-sm">
@@ -535,6 +536,7 @@ export function Settings() {
       }} />
 
       <SourcePrioritySettings />
+      <HistoryStorageSettings />
     </div>
   );
 }

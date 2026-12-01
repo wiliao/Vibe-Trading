@@ -13,6 +13,7 @@ stays hermetic and CI-friendly.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import numpy as np
@@ -719,3 +720,115 @@ def test_an_oos_split_leaving_two_ic_observations_is_still_measured(
     )
     assert result["n_alphas_tested"] == 2
     assert {row["ic_count_test"] for row in result["rows"]} == {2}
+
+
+class _OneDateRegistry(_StubRegistry):
+    def list(self, *, zoo: str) -> list[str]:  # noqa: ARG002
+        return ["one_date"]
+
+    def compute(self, aid: str, panel: dict[str, pd.DataFrame]) -> pd.DataFrame:  # noqa: ARG002
+        close = panel["close"]
+        factor = close * np.nan
+        factor.iloc[10] = close.iloc[10]
+        return factor
+
+
+def test_run_bench_strict_skips_a_single_ic_observation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_panel(monkeypatch)
+    result = run_bench_strict(
+        zoo="alpha101",
+        universe="sp500",
+        period="2024-2024",
+        random_control=True,
+        n_random_seeds=3,
+        registry=_OneDateRegistry(panel={}),
+    )
+    assert result["rows"] == []
+    assert result["skipped"][0]["reason"] == "insufficient IC observations (need at least 2)"
+    json.dumps(result, allow_nan=False)
+
+
+class _EnrichmentRegistry:
+    """Declares one SEC ``fund:`` alpha and two price alphas."""
+
+    _META = {
+        "fund_us": {
+            "theme": ["quality"],
+            "formula_latex": "",
+            "columns_required": ["fund:roe"],
+        },
+        "value": {
+            "theme": ["value"],
+            "formula_latex": "",
+            "columns_required": ["close"],
+        },
+        "price": {
+            "theme": ["momentum"],
+            "formula_latex": "",
+            "columns_required": ["close"],
+        },
+    }
+
+    def list(self, *, zoo: str) -> list[str]:  # noqa: ARG002
+        return list(self._META)
+
+    def get(self, aid: str) -> Any:
+        meta = self._META[aid]
+
+        class _Handle:
+            pass
+
+        handle = _Handle()
+        handle.meta = meta
+        return handle
+
+    def compute(self, aid: str, panel: dict[str, pd.DataFrame]) -> pd.DataFrame:
+        return panel["close"].pct_change(5)
+
+
+def test_run_bench_strict_prepares_the_panel_like_run_bench(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Strict and normal benches must evaluate the same alphas on the same panel.
+
+    ``run_bench`` excludes ``fund:`` alphas a non-sp500 universe cannot serve
+    (SEC US filings only cover sp500) before computing alphas; the strict runner
+    must apply the same selection so ``--strict`` benches the same set of alphas
+    as the normal bench, with no alpha silently dropped. The panel loader is
+    stubbed, so nothing touches the network.
+    """
+    from src.factors.bench_runner import run_bench
+
+    panel = _planted_signal_panel()
+    for module in ("bench_runner", "bench_runner_strict"):
+        monkeypatch.setattr(
+            f"src.factors.{module}._load_universe_panel", lambda u, p: panel
+        )  # noqa: ARG005
+
+    normal = run_bench(
+        zoo="alpha101",
+        universe="ca_equity",
+        period="2024-2024",
+        registry=_EnrichmentRegistry(),
+    )
+    strict = run_bench_strict(
+        zoo="alpha101",
+        universe="ca_equity",
+        period="2024-2024",
+        random_control=True,
+        n_random_seeds=2,
+        registry=_EnrichmentRegistry(),
+    )
+
+    assert normal["status"] == strict["status"] == "ok"
+    assert (
+        strict.get("universe_excluded")
+        == normal.get("universe_excluded")
+        == ["fund_us"]
+    )
+    assert sorted(r["id"] for r in strict["rows"]) == sorted(
+        r["id"] for r in normal["rows"]
+    )
+    assert sorted(r["id"] for r in strict["rows"]) == ["price", "value"]

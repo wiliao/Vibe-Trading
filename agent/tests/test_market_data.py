@@ -39,7 +39,7 @@ from src.market_data import (
         ("TD.TO", "yahoo"),  # Canada TSX
         ("BBD-B.TO", "yahoo"),  # hyphenated TSX class symbol
         ("PNG.V", "yahoo"),  # Canada TSX Venture
-        ("local:my_file", "local"),
+        ("local:AAPL.US", "local"),
         ("^SPX", "yahoo"),  # index (S&P 500)
         ("^GSPC", "yahoo"),  # index (S&P 500 composite)
         ("^VIX", "yahoo")

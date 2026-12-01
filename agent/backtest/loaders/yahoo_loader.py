@@ -23,6 +23,7 @@ import pandas as pd
 from backtest.loaders import yahoo_client
 from backtest.loaders.base import (
     cached_loader_fetch,
+    acquisition_error_kind,
     normalize_declared_quote_currency,
     validate_date_range,
 )
@@ -32,13 +33,12 @@ logger = logging.getLogger(__name__)
 
 _OHLCV_COLUMNS = ("open", "high", "low", "close", "volume")
 
-# Project interval -> Yahoo chart interval. Daily is the only granularity this
-# loader exposes for equities; anything else falls back to lowercasing so an
-# explicit ``5m``/``1h`` still reaches Yahoo unchanged.
+# Project interval -> Yahoo chart interval. Unmapped intervals fall back to
+# lowercasing so an explicit ``5m``/``1h`` still reaches Yahoo unchanged.
 _INTERVAL_MAP = {
     "1D": "1d",
     "1H": "1h",
-    # Yahoo chart has no 4h bar; match yfinance's 4H → 1h approximation.
+    # Yahoo chart has no 4h bar; fetch hourly bars and aggregate like yfinance.
     "4H": "1h",
     "1W": "1wk",
     "1M": "1mo",
@@ -176,7 +176,9 @@ def _rows_to_frame(
     lower = pd.Timestamp(start_date).normalize()
     upper = pd.Timestamp(end_date).normalize() + pd.Timedelta(days=1)
     frame = frame[(frame.index >= lower) & (frame.index < upper)]
-    return frame.astype(float).sort_index()
+    frame = frame.astype(float).sort_index()
+    frame.attrs.update(timezone="UTC", timestamp_basis="bar_open" if _is_intraday_interval(interval) else "session_date")
+    return frame
 
 
 @register
@@ -229,6 +231,7 @@ class DataLoader:
             return {}
         validate_date_range(start_date, end_date)
 
+        self.fetch_errors = {}
         result: Dict[str, pd.DataFrame] = {}
         for code in codes:
             try:
@@ -244,8 +247,26 @@ class DataLoader:
                     ),
                 )
                 if df is not None and not df.empty:
-                    result[code] = df
+                    # Aggregate after cache retrieval so older cached hourly
+                    # bars also honor 4H requests. Match yfinance's binning.
+                    if str(interval).strip().upper() == "4H":
+                        attrs = dict(df.attrs)
+                        df = df.resample("4h").agg(
+                            {
+                                "open": "first",
+                                "high": "max",
+                                "low": "min",
+                                "close": "last",
+                                "volume": "sum",
+                            }
+                        )
+                        df = df.dropna(subset=["open", "high", "low", "close"])
+                        df.index.name = "trade_date"
+                        df.attrs = attrs
+                    if not df.empty:
+                        result[code] = df
             except Exception as exc:
+                self.fetch_errors[code] = acquisition_error_kind(exc)
                 logger.warning("yahoo failed for %s: %s", code, exc)
         return result
 

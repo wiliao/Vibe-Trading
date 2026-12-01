@@ -7,14 +7,18 @@ removed A-share / Hong Kong pair.
 
 from __future__ import annotations
 
+from src.tools.path_utils import FileRoots
+from src.config.accessor import get_env_config
+
+
 import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from src.agent.grounding import GroundingLedger
-from src.agent.resolution_context import ResolutionContext
+from evals.grounding import GroundingLedger
+from src.product.identity.constraints import ResolutionContext
 
 
 def _resolver_payload(query: str, candidates: list[dict[str, Any]]) -> str:
@@ -83,7 +87,7 @@ def _ingest(
 
 def test_explicit_canada_context_locks_the_canada_candidate(tmp_path: Path) -> None:
     message = "请分析加股BLDP的最新财务情况"
-    ledger = GroundingLedger(run_dir=tmp_path, user_message=message)
+    ledger = GroundingLedger(roots=FileRoots.from_config(get_env_config().api), run_dir=tmp_path, user_message=message)
 
     _ingest(ledger, "BLDP", _ballard_candidates())
 
@@ -107,6 +111,7 @@ def test_explicit_canada_context_locks_the_canada_candidate(tmp_path: Path) -> N
 
 def test_explicit_us_canada_comparison_keeps_both_candidates(tmp_path: Path) -> None:
     ledger = GroundingLedger(
+        roots=FileRoots.from_config(get_env_config().api),
         run_dir=tmp_path,
         user_message="比较BLDP 美股/加股 两地上市表现",
     )
@@ -120,7 +125,7 @@ def test_explicit_us_canada_comparison_keeps_both_candidates(tmp_path: Path) -> 
 
 
 def test_no_explicit_market_remains_fail_closed(tmp_path: Path) -> None:
-    ledger = GroundingLedger(run_dir=tmp_path, user_message="分析BLDP")
+    ledger = GroundingLedger(roots=FileRoots.from_config(get_env_config().api), run_dir=tmp_path, user_message="分析BLDP")
 
     _ingest(ledger, "BLDP", _ballard_candidates())
 
@@ -130,6 +135,7 @@ def test_no_explicit_market_remains_fail_closed(tmp_path: Path) -> None:
 
 def test_explicit_us_market_in_english_locks_the_us_candidate(tmp_path: Path) -> None:
     ledger = GroundingLedger(
+        roots=FileRoots.from_config(get_env_config().api),
         run_dir=tmp_path,
         user_message="Analyze the US stock ABC",
     )
@@ -150,6 +156,7 @@ def test_explicit_us_market_in_english_locks_the_us_candidate(tmp_path: Path) ->
 
 def test_negated_market_is_not_used_as_positive_authorization(tmp_path: Path) -> None:
     ledger = GroundingLedger(
+        roots=FileRoots.from_config(get_env_config().api),
         run_dir=tmp_path,
         user_message="不要看加股BLDP",
     )
@@ -161,7 +168,7 @@ def test_negated_market_is_not_used_as_positive_authorization(tmp_path: Path) ->
 
 
 def test_constraint_mismatch_stays_fail_closed(tmp_path: Path) -> None:
-    ledger = GroundingLedger(run_dir=tmp_path, user_message="只看加股BLDP")
+    ledger = GroundingLedger(roots=FileRoots.from_config(get_env_config().api), run_dir=tmp_path, user_message="只看加股BLDP")
 
     _ingest(ledger, "BLDP", [_ballard_candidates()[0]])
 
@@ -171,6 +178,7 @@ def test_constraint_mismatch_stays_fail_closed(tmp_path: Path) -> None:
 
 def test_one_ambiguous_entity_does_not_retract_another_lock(tmp_path: Path) -> None:
     ledger = GroundingLedger(
+        roots=FileRoots.from_config(get_env_config().api),
         run_dir=tmp_path,
         user_message="加股BLDP；比较 SHOP 美股/加股",
     )
@@ -193,6 +201,7 @@ def test_one_ambiguous_entity_does_not_retract_another_lock(tmp_path: Path) -> N
 
 def test_market_constraints_stay_attached_to_their_named_clause(tmp_path: Path) -> None:
     ledger = GroundingLedger(
+        roots=FileRoots.from_config(get_env_config().api),
         run_dir=tmp_path,
         user_message="我的持仓包括加股BLDP，美股SHOP",
     )
@@ -205,6 +214,7 @@ def test_market_constraints_stay_attached_to_their_named_clause(tmp_path: Path) 
 
 def test_current_follow_up_constraint_applies_to_prior_subjects(tmp_path: Path) -> None:
     ledger = GroundingLedger(
+        roots=FileRoots.from_config(get_env_config().api),
         run_dir=tmp_path,
         user_message="都只看 加股",
         history=[
@@ -221,6 +231,7 @@ def test_current_follow_up_constraint_applies_to_prior_subjects(tmp_path: Path) 
 
 def test_named_constraint_overrides_current_global_constraint(tmp_path: Path) -> None:
     ledger = GroundingLedger(
+        roots=FileRoots.from_config(get_env_config().api),
         run_dir=tmp_path,
         user_message="都只看加股，SHOP看美股",
     )
@@ -232,6 +243,7 @@ def test_named_constraint_overrides_current_global_constraint(tmp_path: Path) ->
 
 def test_stale_global_history_does_not_authorize_a_new_turn(tmp_path: Path) -> None:
     ledger = GroundingLedger(
+        roots=FileRoots.from_config(get_env_config().api),
         run_dir=tmp_path,
         user_message="分析BLDP",
         history=[{"role": "user", "content": "都只看加股"}],
@@ -245,6 +257,7 @@ def test_stale_global_history_does_not_authorize_a_new_turn(tmp_path: Path) -> N
 
 def test_named_history_constraint_can_follow_its_subject(tmp_path: Path) -> None:
     ledger = GroundingLedger(
+        roots=FileRoots.from_config(get_env_config().api),
         run_dir=tmp_path,
         user_message="继续分析",
         history=[{"role": "user", "content": "只看加股BLDP"}],
@@ -257,6 +270,7 @@ def test_named_history_constraint_can_follow_its_subject(tmp_path: Path) -> None
 
 def test_latest_named_history_constraint_wins(tmp_path: Path) -> None:
     ledger = GroundingLedger(
+        roots=FileRoots.from_config(get_env_config().api),
         run_dir=tmp_path,
         user_message="继续分析BLDP",
         history=[
@@ -273,6 +287,7 @@ def test_latest_named_history_constraint_wins(tmp_path: Path) -> None:
 
 def test_current_reset_discards_history_constraints(tmp_path: Path) -> None:
     ledger = GroundingLedger(
+        roots=FileRoots.from_config(get_env_config().api),
         run_dir=tmp_path,
         user_message="忽略之前的市场限制，分析BLDP",
         history=[{"role": "user", "content": "只看加股BLDP"}],
@@ -286,6 +301,7 @@ def test_current_reset_discards_history_constraints(tmp_path: Path) -> None:
 
 def test_feature_flag_can_restore_previous_resolution_behavior(tmp_path: Path) -> None:
     ledger = GroundingLedger(
+        roots=FileRoots.from_config(get_env_config().api),
         run_dir=tmp_path,
         user_message="只看加股BLDP",
         contextual_identity_constraints=False,
@@ -303,7 +319,7 @@ def test_feature_flag_can_restore_previous_resolution_behavior(tmp_path: Path) -
 )
 def test_a_ticker_ending_in_a_is_not_a_market_constraint(tmp_path: Path, message: str) -> None:
     assert ResolutionContext.from_messages(message).constraints == ()
-    ledger = GroundingLedger(run_dir=tmp_path, user_message=message)
+    ledger = GroundingLedger(roots=FileRoots.from_config(get_env_config().api), run_dir=tmp_path, user_message=message)
     _ingest(ledger, "NVDA", [{"symbol": "NVDA.US", "name": "NVIDIA", "market": "us", "source": "yahoo"}])
     assert ledger.authorized_symbols == {"NVDA.US"}
 
@@ -311,11 +327,11 @@ def test_a_ticker_ending_in_a_is_not_a_market_constraint(tmp_path: Path, message
 @pytest.mark.parametrize(
     "message, expected",
     [
-        ("请分析A股恒瑞医药", {"cn"}),
-        ("看 A 股", {"cn"}),
-        ("比较恒瑞医药 A/H 两地上市表现", {"cn", "hk"}),
-        ("恒瑞医药A股/H股", {"cn", "hk"}),
-        ("比较AH股溢价", {"cn", "hk"}),
+        ("请分析美股苹果", {"us"}),
+        ("看 加股", {"ca"}),
+        ("比较Shopify 美股/加股 两地上市表现", {"us", "ca"}),
+        ("Shopify美股/加股", {"us", "ca"}),
+        ("比较美股/加股溢价", {"us", "ca"}),
     ],
 )
 def test_written_market_words_still_constrain(message: str, expected: set[str]) -> None:

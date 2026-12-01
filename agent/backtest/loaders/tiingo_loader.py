@@ -61,23 +61,47 @@ def _resolve_key() -> str:
     return "" if key.lower() in _KEY_PLACEHOLDERS else key
 
 
+# Market suffixes that remain after the project ``.US`` marker is removed.
+# A class-share dot (``BRK.B``) is not one of these. This build ships US and
+# Canada equity only, so the Canada listings are the suffixes Tiingo must
+# refuse; every other regional suffix left with its market, and crypto /
+# malformed spellings fall to the shape check below.
+_NON_US_SUFFIXES = (".TO", ".V")
+
+
 def _to_tiingo_symbol(code: str) -> Optional[str]:
     """Map a project symbol to a Tiingo ticker, or ``None`` when unsupported.
 
     Args:
-        code: Project symbol such as ``AAPL.US`` or ``AAPL``.
+        code: Project symbol such as ``AAPL.US``, ``BRK.B.US``, or ``AAPL``.
 
     Returns:
-        The bare lower-cased ticker Tiingo expects (e.g. ``aapl``), or ``None``
-        for symbols that are clearly not US equities (HK/crypto/A-share).
+        The bare lower-cased ticker Tiingo expects (``aapl``, ``brk-b``), or
+        ``None`` for symbols that are clearly not US equities (Canada
+        listings, crypto pairs, foreign or malformed spellings).
+        Tiingo hyphenates class shares; the dotted form is not a ticker.
     """
     upper = code.strip().upper()
     if not upper:
         return None
     if upper.endswith(".US"):
         upper = upper[:-3]
-    # Reject non-US market suffixes and crypto pairs outright.
+    if any(upper.endswith(suffix) for suffix in _NON_US_SUFFIXES):
+        return None
+    # A dot or hyphen can separate a class share (BRK.B / BRK-B) or join an
+    # unsupported multi-part symbol. A class is one letter; anything longer is
+    # not a US class-share ticker and is rejected below.
     if "." in upper or "-" in upper:
+        separator = "." if "." in upper else "-"
+        left, right = upper.split(separator, 1)
+        if (
+            left.isalpha()
+            and right.isalpha()
+            and len(right) == 1
+            and "." not in left
+            and "-" not in left
+        ):
+            return f"{left}-{right}".lower()
         return None
     if not upper.isalnum():
         return None
@@ -216,9 +240,10 @@ def _rows_to_frame(rows: List[dict]) -> Optional[pd.DataFrame]:
 
     frame = pd.DataFrame(parsed)
     # Tiingo stamps each bar with an ISO-8601 datetime (e.g.
-    # "2024-01-02T00:00:00.000Z"); normalize to a tz-naive midnight index.
+    # "2024-01-02T00:00:00.000Z"); fractional seconds may differ between
+    # valid rows. Parse each string independently before normalizing to midnight.
     index = pd.DatetimeIndex(
-        pd.to_datetime(frame["trade_date"], utc=True, errors="coerce")
+        pd.to_datetime(frame["trade_date"], format="mixed", utc=True, errors="coerce")
     )
     if getattr(index, "tz", None) is not None:
         index = index.tz_convert(None)

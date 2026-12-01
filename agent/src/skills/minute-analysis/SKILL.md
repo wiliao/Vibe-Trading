@@ -40,10 +40,10 @@ For minute-level backtests, simply add the `interval` field in `config.json`:
 ## Yahoo Finance Minute Candlestick API
 
 ```python
-import requests
+from src.data_gateway.reads import public_http_get
 import pandas as pd
 
-resp = requests.get(
+resp = public_http_get(
     "https://query1.finance.yahoo.com/v8/finance/chart/AAPL",
     params={"range": "5d", "interval": "1m"},
     headers={"User-Agent": "Mozilla/5.0"},

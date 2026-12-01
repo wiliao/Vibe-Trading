@@ -46,6 +46,7 @@ from defusedxml import ElementTree as DefusedET
 
 from backtest.loaders import sec_edgar_client
 from backtest.loaders._http import throttled_get
+from src.data_gateway.reads import public_data_read
 from src.agent.tools import BaseTool
 from src.tools._result_paging import fit_records
 
@@ -776,6 +777,7 @@ class EtfHoldingsTool(BaseTool):
         "required": ["mode"],
     }
 
+    @public_data_read()
     def execute(self, **kwargs: Any) -> str:
         """Route to the requested mode, returning a JSON envelope.
 

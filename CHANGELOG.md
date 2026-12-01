@@ -32,7 +32,60 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed — 2026-11-14
+
+- Unified provider configuration and discovery across Agent, CLI, API, Swarm
+  and Desktop credential storage. Each client keeps its resolved settings;
+  native adapters honor explicit proxy routing. Cross-origin redirects are
+  refused before forwarding credentials or request bodies.
+- Added Web version checks and opt-in signed Desktop update handling with
+  verification and recovery. Desktop distribution still requires a configured
+  update feed and publisher certificates.
+- Integrated with the current research runtime: direct answer streaming,
+  instrument identity checks and interrupted Swarm continuation remain intact.
+  Obsolete numeric redaction and forced answer rewriting are not restored.
+- Fixed Options Lab comparison translation-key typing so the frontend builds.
+
 ### Fixed
+
+- Memory search uses trigger-safe updates and repairs legacy FTS indexes once
+  on upgrade, preventing stale terms from matching unrelated memories (#2234).
+
+- Anthropic temperature recovery recognizes the reported field-validation
+  error without treating unrelated extra-input errors as temperature refusals
+  (#2218, #2221); streams are never replayed after emitting output.
+
+- Signal pairing approvals work for phone/UUID identities without publishing
+  empty denied messages or bypassing disabled-DM and group policies (#2233).
+
+- Napcat preserves accompanying text when image-size metadata is malformed or
+  overflows, while continuing to enforce the actual download byte limit
+  (#2227, #2230). Mixed-success PDF OCR reports degraded quality (#2228, #2231).
+
+- Grounding reads explicit currency and magnitude suffixes in numeric tool
+  fields such as `revenue_usd_bn`, preserving valid currency-marked claims
+  while checking the referenced field in base units.
+
+- Daily generated strategies now reject detected shifts forwarded to output
+  targets before running, with an actionable correction. Indicator lookbacks
+  remain valid; explicitly intentional extra delays require a configuration
+  declaration and are disclosed in the run card.
+
+- Grounding preserves full English magnitude units and links rounded, scaled
+  prose to precise observed declarations. The referenced field, currency and
+  written-precision checks remain enforced; undeclared evidence is not widened.
+
+- Shadow-account backtests now pass the requested capital as `initial_cash`,
+  and invalidate cached results produced before that correction.
+
+- Swarm workers report token-truncated responses as `token_limit`, including
+  partial tool calls. Investment-committee PMs may synthesize their mapped
+  upstream reports without an unnecessary data call; missing or invalid
+  upstream reports retain the existing evidence requirement.
+
+- Native Anthropic calls default to a configurable 16,384-token output budget
+  rather than depending on model-alias recognition. Set `ANTHROPIC_MAX_TOKENS`
+  explicitly for models with a smaller limit or reports requiring more output.
 
 - **Global futures routing and pricing**: digit-bearing contracts such as
   `M2K=F` and `6EZ2026.CME`, including `local:` inputs, reach the global
@@ -85,7 +138,190 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   tests for bar-count annualisation, journal market inference, journal date
   validation and runtime-directory coverage were re-targeted to US/CA symbols
   and to the two journal parsers this fork ships.
+#### Options Lab
 
+- Volatility surface grids check strike coverage only at requested expiries or
+  their adjacent interpolation slices; unrelated narrow quote slices no longer
+  reject valid grids. Required-slice extrapolation remains refused.
+
+- Switching language during an option-chain refresh no longer leaves loading
+  stuck; late responses after unmount remain ignored.
+- Presets use one strike grid with distinct levels and symmetric wings, so
+  low-priced underlyings do not collapse spreads, condors or butterflies into
+  offsetting positions.
+- The strategy builder stops at the API's 20-leg limit and rejects oversized
+  restored drafts before submitting them; removing legs remains available.
+
+- Quantity inputs preserve their numeric value: fractional contracts remain
+  invalid instead of being silently truncated, and `1e2` means 100 contracts.
+- Option-chain expiration labels retain the source's UTC calendar date in all
+  browser timezones, rather than showing the previous day west of UTC.
+- Retrying a failed chain request keeps its ticker and selected expiration,
+  even after the failed response clears the displayed chain or the ticker
+  input has been edited.
+
+#### Backtest runner, engines and metrics
+
+- **A benchmark is bought at the first evaluated open, the way the strategy
+  is**. Both start from cash before the first evaluated bar, and the engine
+  fills the strategy at a bar's open. The equal-weight basket ran instead from
+  each bar's previous close, so with a warm-up boundary (`evaluation_start_date`
+  or `warmup_bars`) it was credited with the move from the last warm-up close;
+  a declared external benchmark started at the first evaluated close and missed
+  that bar's move. Both now buy at the first evaluated open (each basket symbol
+  at its first traded open in the window, or that bar's close when it has no
+  usable open) and hold to the last close, so a fully invested strategy differs
+  from buy-and-hold on the first bar only by its costs. On a 20/60 SMA run on
+  AAPL.US over 2024-01-02..2025-12-31 the basket moves from 42.54% to 46.64%,
+  excess return from 22.53% to 18.43% and the information ratio from 0.236 to
+  0.172; strategy metrics are unchanged. Runs without a warm-up boundary also
+  move, by the first bar's open-to-close.
+
+#### Research artifacts
+
+- **An empty revision id no longer exports the whole series**.
+  `vibe-trading research-artifact export --from-revision-id= --to-revision-id=`
+  (an unset shell variable, say) treated the empty ids as absent and wrote the
+  full-series export with exit 0. Empty ids are now an error, as they already
+  were over the API.
+
+#### Shadow account
+
+- **A shadow report with no journal no longer claims the real account broke
+  even** (#2205). When no journal path was supplied, the file was missing or
+  unreadable, or the journal had no closed roundtrips, the real side was
+  recorded as `0.0` and the delta as the shadow PnL itself: the report
+  printed a caption like "Shadow 12500.00 | Real 0.00" with a positive Delta
+  PnL, which reads as a measured break-even on the real account.
+  `real_total_pnl` is now `None` on those four paths and the delta is
+  computed only when both sides were measured; the HTML and PDF reports say
+  the real side is unknown instead of printing a number, and they omit the
+  zero-valued attribution rows and counterfactual all-clear when the analysis
+  never ran. Cached results produced before the change miss once and re-run,
+
+## [0.1.19] — 2026-11-05 (US/CA adoption)
+
+The upstream 0.1.19 cycle, adopted for this fork’s US and Canada scope; the
+region-only items listed at the end of this section stayed out.
+
+### Added
+
+- **Versioned research artifacts** (#2079, #2159, thanks @he-yufeng; closes
+  #1909, #2158). A finished analysis can be saved as an immutable revision
+  with its subject, universe, data-as-of date, evidence references,
+  verification status and optional hypothesis, goal, session or run links,
+  through the `save_research_artifact` / `search_research_artifacts` /
+  `get_research_artifact` agent tools, `vibe-trading research-artifact
+  save|search|show|revision`, `/api/research-artifacts` and a Web page in all
+  eleven languages. Passing an `artifact_id` appends a linked revision; the
+  subject and universe cannot change. Repeating identical content and
+  provenance returns the existing revision, and changed content or evidence
+  defaults to `unverified`: saving is not verification and does not make old
+  data fresh. The index lives in the runtime `sessions.db` unless
+  `VIBE_TRADING_RESEARCH_ARTIFACT_DB_PATH` names another file; the idempotency
+  lookup is indexed (#2159). The REST save route accepts at most 1,000
+  evidence objects (1,000,000 characters serialized) and ids of at most 200
+  characters.
+
+- **`list_backtest_runs` finds the backtests earlier turns and sessions
+  already ran** (#2074, thanks @zeus229), so a follow-up reads their artifacts
+  with `read_run_artifact` instead of re-running them. It lists runs from the
+  `req.json` and `run_card.json` the runtime already writes, newest first and
+  paged, with each backtest's absolute `run_dir`; the agent tool defaults to
+  the current session, the MCP tool to every run. Assistant replies in the
+  history carry `[prev_run: <id>]`. The grounding gate adopts a prior run read
+  this way only when its run card and `metrics.csv` agree and every table it
+  registers matches the run card manifest hash. The session filter is not an
+  access control (runs have no owner), and a run the model forged in an
+  earlier turn is not detected.
+
+- **A research goal's objective can be edited in place** (#2093, thanks
+  @Shizoqua). `update_research_goal` (agent tool and session-isolated MCP
+  tool) replaces the objective or display summary while keeping the same goal
+  id, criteria and evidence, with an optional `expected_goal_id` stale-write
+  guard. Replacing the goal entirely is still `start_research_goal`.
+
+- **Codex OAuth model discovery** (#2080, thanks @zeus229). Web Settings lists
+  the models the signed-in ChatGPT account returns (entries marked
+  `visibility: list`, including OAuth-only ones) with their display names,
+  supported reasoning efforts and default effort, retrying once with a
+  refreshed token on a 401. A failed catalog request keeps the configured or
+  default model and manual entry available.
+
+- **A gateway address per local IBKR or Futu connection** (#1983, thanks
+  @TerryF7). A local IBKR (TWS/Gateway) or Futu OpenD connection can store its
+  own host and port: through **Host / Port** on its card in the connection
+  center (saved, then tested), `PUT /api/connections/{id}/endpoint`, or
+  `vibe-trading connector setup ... --host H --port P` (both required). The
+  address is used for that connection's checks, portfolio reads and quotes
+  and by agent read tools given its `connection_id`, and the connection list
+  shows the effective endpoint. Only a hostname or IP is accepted (no scheme,
+  path or credentials), and other transports refuse an endpoint. Existing
+  broker configuration remains the fallback; order placement and paper/live
+  account checks are unchanged.
+
+- **Factor panels combine into one composite score with walk-forward
+  weights** (#1953, thanks @BHhhh-123; #1959, #1963, thanks @rudycelekli;
+  #2046, thanks @dajiaohuang). A new Quant Library module, `combination`
+  (`combine_factors`, also through `quantlib_call`), merges several
+  time × asset factor panels with `equal`, `ic` or `icir` weights, or an
+  `explicit` mapping or time × factor table for any other method. IC and
+  ICIR weights at a row use only IC observations from earlier rows and keep
+  their sign, so a reversed factor gets a negative weight. Factors are
+  z-scored per row by default; a factor missing on a row is left out and the
+  others renormalised, and a row with no factor or no weight yet stays NaN.
+  Diagnostics report per-factor and composite IC/IR, mean factor rank
+  correlation, weight turnover and rows without weights; the IC figures are
+  full-sample diagnostics, not the weights that were applied. Fixed before
+  release: the `insufficient="equal"` fallback weights 1/n instead of 1 per
+  factor, a single IC observation reports no `ic_std` instead of 0.0, and
+  explicit weights near the float limit normalise without overflowing. It
+  does not size positions, apply costs or neutralise exposures.
+
+- **Alpha bench results say when each input could have been known** (#2057,
+  thanks @BHhhh-123). Bench results, plain and `--strict`, including those
+  run through the `alpha_bench` agent tool, MCP and `alpha compare`, add
+  `meta.data_availability` (`alpha-bench.data-availability/v1`): market
+  adapter, venue, currency, timezone, calendar and observed window, and per
+  field its source, availability mode, non-null coverage and a status of
+  `verified`, `assumed`, `unknown` or `failed`. A declared alpha input missing
+  from the panel is `failed`. SEC fundamentals stay `unknown` and not
+  PIT-safe, because a filing carries a date but no publication time, even
+  with the bench's one-bar lag. The built-in adapter covers `sp500`; other universes get a generic `unknown` context. The contract
+  records; no IC changes.
+
+- **Factor research runs record their mode, stage and lineage** (#2067,
+  thanks @BHhhh-123). Bench results add `meta.research`
+  (`factor-research.run/v1`): the declared mode (`explore`, `strict`,
+  `locked`), the lifecycle stage (`factor_screening` through `monitoring`),
+  universe, period, factor ids, lineage, transformations and evaluation
+  settings (horizon, forward-return sampling, method, and the strict
+  runner's out-of-sample boundary). `alpha bench --research-mode` /
+  `--research-stage`, the `alpha_bench` agent tool and MCP set them and
+  refuse an unknown value; REST and `alpha compare` results carry the
+  defaults. The merge exposed the mode on those surfaces and defaults it to
+  `strict` for `--strict` runs and `explore` otherwise. The values are
+  declarations: `locked` certifies no locked test set, and no IC, weight or
+  backtest changes.
+
+- **The documentation wiki can be crawled and indexed** (#2165, thanks
+  @hnq-ai). vibetrading.wiki now ships a real `robots.txt` (AI crawlers
+  allowed, `/api/` disallowed, a `Sitemap:` line) and a 42-URL
+  `sitemap.xml`, both served with their own content types, plus a bilingual
+  404 page. The deploy prerenders every docs page to static HTML with its own
+  canonical, the English/Chinese `hreflang` pair and `TechArticle` JSON-LD,
+  so a crawler that runs no JavaScript gets the article body. `/docs/0.1.7/*`
+  redirects permanently to `/docs/latest/`, and the version roots redirect to
+  the overview. The PR wiki workflow checks these routes against local Pages
+  responses (200, 301, 302 and 404). Whether production answers a missing
+  path with 404 also depends on the hosting project's not-found setting.
+### Not included in this fork
+
+- Five-minute A-share paper steps (#2110, #2111) and JoinQuant bar matching
+  (#2127): paper trading and the A-share market were removed from this fork.
+- BYMA Argentine shares and CEDEARs (#2071): not a US/CA market.
+- Gildata financial queries (#2117), Gildata stock screening (#2118) and
+  Shannon portfolio diagnosis (#2119): Gildata is a removed source.
 ## [0.1.18] — 2026-10-21
 
 Same-day follow-up to 0.1.17: 12 commits (10 non-merge), no new external pull

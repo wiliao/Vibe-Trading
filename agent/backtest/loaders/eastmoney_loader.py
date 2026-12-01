@@ -20,7 +20,7 @@ from typing import Dict, List, Optional
 import pandas as pd
 
 from backtest.loaders import eastmoney_client
-from backtest.loaders.base import cached_loader_fetch, validate_date_range
+from backtest.loaders.base import cached_loader_fetch, validate_date_range, wants_raw
 from backtest.loaders.registry import register
 
 logger = logging.getLogger(__name__)
@@ -71,6 +71,7 @@ class DataLoader:
         *,
         interval: str = "1D",
         fields: Optional[List[str]] = None,
+        adjustment: Optional[str] = None,
     ) -> Dict[str, pd.DataFrame]:
         """Fetch OHLCV for each symbol; a single failure never aborts the batch.
 
@@ -80,6 +81,9 @@ class DataLoader:
             end_date: Inclusive end date (``YYYY-MM-DD``).
             interval: Bar interval label (e.g. ``"1D"``, ``"1H"``, ``"5m"``).
             fields: Accepted for protocol parity; the OHLCV columns are fixed.
+            adjustment: ``None`` keeps fqt=1 and its #1541 conversion. An
+                explicit caliber request is refused: unadjusted bars left with
+                the removed markets, so this loader serves one caliber only.
 
         Returns:
             Mapping ``{symbol: DataFrame}`` for every symbol that yielded bars.
@@ -88,12 +92,28 @@ class DataLoader:
             data are omitted.
 
         Raises:
-            ValueError: ``start_date``/``end_date`` are malformed or inverted.
+            ValueError: ``start_date``/``end_date`` are malformed or inverted,
+                or ``adjustment`` is unsupported.
         """
         validate_date_range(start_date, end_date)
+        # Read the token so an unknown caliber still raises, then refuse any
+        # raw request below: no surviving US/CA market is declared in
+        # ``raw_markets``, so this loader answers with one caliber only.
+        raw = wants_raw(adjustment)
 
+        self.fetch_errors = {}
         result: Dict[str, pd.DataFrame] = {}
         for code in codes:
+            from .acquisition import source_deadline
+            import time
+
+            until = source_deadline.get()
+            if until is not None and time.monotonic() >= until:
+                self.fetch_errors[code] = "request_deadline"
+                continue
+            if raw:
+                self.fetch_errors[code] = "adjustment_unsupported"
+                continue
             try:
                 df = cached_loader_fetch(
                     source=self.name,
@@ -102,6 +122,8 @@ class DataLoader:
                     start_date=start_date,
                     end_date=end_date,
                     fields=None,
+                    # Older US frames may contain bars for a fuzzy ticker match.
+                    source_revision="us-exact-secid-v1" if code.rpartition(".")[2].strip().upper() == "US" else None,
                     fetch=lambda code=code: self._fetch_one(
                         code, start_date, end_date, interval
                     ),
@@ -109,6 +131,9 @@ class DataLoader:
                 if df is not None and not df.empty:
                     result[code] = df
             except Exception as exc:  # noqa: BLE001 - one bad symbol must not abort
+                from .base import acquisition_error_kind
+
+                self.fetch_errors[code] = acquisition_error_kind(exc)
                 logger.warning("eastmoney failed for %s: %s", code, exc)
         return result
 
@@ -122,6 +147,7 @@ class DataLoader:
             start_date: Inclusive start date (``YYYY-MM-DD``).
             end_date: Inclusive end date (``YYYY-MM-DD``).
             interval: Bar interval label.
+            fqt: Eastmoney adjustment mode (1 forward-adjusted, 0 raw).
 
         Returns:
             An OHLCV DataFrame, or ``None`` when the symbol/interval is

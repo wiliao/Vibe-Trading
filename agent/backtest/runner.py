@@ -8,17 +8,20 @@ Supports ``engine`` for backtest engine (daily/options, default daily).
 Usage: ``python -m backtest.runner <run_dir>``
 """
 
+from src.tools.path_utils import FileRoots
+
 import ast
 import copy
 import importlib.util
 import inspect
 import json
 import logging
+import re
 import sys
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Literal, Optional
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Literal, Optional
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, model_validator, field_validator
@@ -36,6 +39,7 @@ from backtest.loaders.registry import (
 )
 from backtest.loaders.base import (
     NoAvailableSourceError,
+    ohlc_price_policy,
     resample_bars,
     source_interval,
     validate_ohlc,
@@ -48,9 +52,13 @@ from backtest.loaders.base import (
 from backtest.engines._market_hooks import (  # noqa: F401  (re-exported)
     _detect_market,
     _detect_submarket,
+    matched_market,
     strip_local_prefix,
 )
 from backtest.rebalance_mask import RebalanceMask, validate_rebalance_mask
+
+if TYPE_CHECKING:
+    from backtest.frozen import FrozenBenchmarkInput
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +95,8 @@ class BacktestConfigSchema(BaseModel):
     interval: str = "1D"
     engine: str = "daily"
     position_adjustment: Literal["hold", "rebalance"] = "hold"
+    allow_nonpositive_prices: bool = Field(default=False, strict=True)
+    intentional_signal_delay_bars: int = Field(default=0, ge=0, strict=True)
     rebalance_mask: RebalanceMask = None
     # Under "rebalance", a resize executes only once the held weight has
     # drifted further than this fraction of its target -- the tolerance band
@@ -111,14 +121,42 @@ class BacktestConfigSchema(BaseModel):
     # every direct-API caller passes through.
     warmup_bars: Optional[int] = Field(default=None, ge=0)
     evaluation_start_date: Optional[str] = None
+    signal_parameters: Dict[str, Any] = Field(default_factory=dict)
+    frozen_data_manifest: Optional[str] = None
+    execution_cost_multiplier: float = Field(default=1.0, ge=0, allow_inf_nan=False)
+    extra_slippage_bps: float = Field(default=0.0, ge=0, lt=10000, allow_inf_nan=False)
 
     @field_validator("codes")
     @classmethod
     def codes_not_empty(cls, v: List[str]) -> List[str]:
+        """Validate that every requested instrument has supported execution rules.
+
+        Args:
+            v: Instrument codes, optionally prefixed with ``local:``.
+
+        Returns:
+            The original code list when every entry is supported.
+
+        Raises:
+            ValueError: If the list is empty, contains blanks or lacks execution rules.
+        """
         if not v:
             raise ValueError("codes must be a non-empty list")
         if any(not c.strip() for c in v):
             raise ValueError("codes must not contain empty strings")
+        # The engine applies one market's trading rules, chosen from the code.
+        # A code no routing rule recognises used to fall through to whichever
+        # default the loader happened to use, and the run still succeeded with
+        # another market's trading rules. Every supported listing now has to
+        # name its own market through the code or a recognised suffix.
+        unrecognised = [c for c in v if matched_market(c.strip()) is None]
+        if unrecognised:
+            raise ValueError(
+                f"no market rule recognises {', '.join(unrecognised)}, so the backtest "
+                "cannot tell which market's trading rules to apply. Write the code "
+                "with its market suffix, e.g. AAPL or BRK-B.US for the US, "
+                "TD.TO or SHOP.TO for Canada, PNG.V for the TSXV, or ^GSPC for an index"
+            )
         return v
 
     @field_validator("start_date", "end_date")
@@ -200,7 +238,7 @@ class BacktestConfigSchema(BaseModel):
         return v
 
     @model_validator(mode="after")
-    def start_before_end(self) -> "BacktestConfigSchema":
+    def validate_run_configuration(self) -> "BacktestConfigSchema":
         if self.rebalance_mask is not None and self.position_adjustment != "rebalance":
             raise ValueError(
                 "rebalance_mask requires position_adjustment='rebalance'"
@@ -1401,6 +1439,10 @@ def main(run_dir: Path) -> None:
             (``VIBE_TRADING_ALLOWED_RUN_ROOTS`` plus the defaults) before any
             file is read so an arbitrary filesystem location cannot be used
             to source ``code/signal_engine.py``.
+
+    Raises:
+        ValueError: If strategy parameters do not match the signal engine constructor.
+        SystemExit: If configuration, paths, strategy loading or data fetching fail validation.
     """
     # Loading `.env` belongs to the process that RUNS a backtest, not to
     # importing this module. At import time it ran during pytest collection --
@@ -1421,9 +1463,12 @@ def main(run_dir: Path) -> None:
     # import ``signal_engine.py`` from anywhere on disk; the AST scrubber
     # below blocks executable top-level statements but a method body still
     # runs on instantiation. See ``safe_run_dir`` for the policy.
+    from src.config.accessor import get_env_config
     from src.tools.path_utils import safe_run_dir
+
+    roots = FileRoots.from_config(get_env_config().api)
     try:
-        run_dir = safe_run_dir(str(run_dir))
+        run_dir = safe_run_dir(str(run_dir), roots=roots)
     except ValueError as exc:
         print(json.dumps({"error": str(exc)}))
         sys.exit(1)
@@ -1456,6 +1501,10 @@ def main(run_dir: Path) -> None:
         sys.exit(1)
 
     try:
+        if config.get("engine", "daily") == "daily":
+            from backtest.signal_timing import validate_signal_timing
+
+            validate_signal_timing(signal_path, config.get("intentional_signal_delay_bars", 0))
         signal_module = _load_module_from_file(signal_path, "signal_engine")
     except ValueError as exc:
         # Source-level AST validation (circular self-import, unsafe imports,
@@ -1475,7 +1524,7 @@ def main(run_dir: Path) -> None:
         print(json.dumps({"error": f"SignalEngine interface error: {exc}"}))
         sys.exit(1)
 
-    fetch_result = fetch_data_map(config)
+    fetch_result = fetch_data_map(config, roots=roots)
     data_map = fetch_result.data_map
     codes = fetch_result.codes
     source = fetch_result.source
@@ -1488,11 +1537,17 @@ def main(run_dir: Path) -> None:
     if not data_map:
         print(json.dumps({"error": "No data fetched"}))
         sys.exit(1)
-    data_map = _maybe_inject_fundamentals_for_factor_panel(data_map, config)
+    if not config.get("frozen_data_manifest"):
+        data_map = _maybe_inject_fundamentals_for_factor_panel(data_map, config)
 
     # Engine
     engine_type = config.get("engine", "daily")
-    signal_engine = engine_cls()
+    parameters = config.get("signal_parameters", {})
+    try:
+        inspect.signature(engine_cls).bind(**parameters)
+    except TypeError as exc:
+        raise ValueError(f"SignalEngine parameters do not match its constructor: {exc}") from exc
+    signal_engine = engine_cls(**parameters)
 
     # Annualization bars
     effective_source = _detect_primary_source(codes, source)
@@ -1514,14 +1569,15 @@ def main(run_dir: Path) -> None:
     # aligned with the data consumed by the engine. A source that prohibits
     # fallback keeps its own loader behind the snapshot: a declared benchmark
     # is usually outside ``codes``, but must still come from that same source.
-    if is_no_network_fallback_source(source):
-        loader = _AutoLoader(
-            data_map,
-            inner=loader,
-            name=str(getattr(loader, "name", None) or source),
-        )
-    else:
-        loader = _AutoLoader(data_map)
+    if not config.get("frozen_data_manifest"):
+        if is_no_network_fallback_source(source):
+            loader = _AutoLoader(
+                data_map,
+                inner=loader,
+                name=str(getattr(loader, "name", None) or source),
+            )
+        else:
+            loader = _AutoLoader(data_map)
 
     if engine_type == "options":
         from backtest.engines.options_portfolio import run_options_backtest
@@ -1777,17 +1833,18 @@ def _fetch_auto(codes: List[str], config: dict, interval: str = "1D") -> dict:
             instead of the symbol-pattern guess (``_group_codes_by_source``
             names the *head* of each chain, which lies whenever that head is an
             optional package that is not installed).
-        interval: Bar interval string.
+        interval: Requested bar interval, before conversion to a loader interval.
 
     Returns:
-        Merged ``code -> DataFrame`` map, keyed by bare symbol: a ``local:``
-        code is served only by the local loader and keyed without the prefix.
+        Merged ``code -> DataFrame`` map of usable bars, keyed by bare symbol:
+        a ``local:`` code is served only by the local loader.
     """
     merged = {}
     served_by: set[str] = set()
     caliber_stamps: dict[str, tuple[str, str]] = {}
     start_date = config.get("start_date", "")
     end_date = config.get("end_date", "")
+    fetch_interval = source_interval(interval)
 
     # A ``local:`` code names the user's own dataset. It is served by the local
     # loader or not at all: routing it by market would send ``local:AAPL.US``
@@ -1798,7 +1855,10 @@ def _fetch_auto(codes: List[str], config: dict, interval: str = "1D") -> dict:
         # Bridge raises here with its own hint.
         local_loader = get_loader_cls_with_fallback("local")()
         stripped = [strip_local_prefix(code) for code in local_codes]
-        local_result = local_loader.fetch(stripped, start_date, end_date, interval=interval)
+        local_result = _prepare_data_map(
+            local_loader.fetch(stripped, start_date, end_date, interval=fetch_interval),
+            interval,
+        )
         missing_local = [code for code in local_codes if strip_local_prefix(code) not in local_result]
         if missing_local:
             raise NoAvailableSourceError(
@@ -1832,19 +1892,18 @@ def _fetch_auto(codes: List[str], config: dict, interval: str = "1D") -> dict:
             start_date,
             end_date,
             fields=fields,
-            interval=interval,
+            interval=fetch_interval,
         )
-        market_result = _restore_original_codes(
-            result, market_codes, normalized_codes
-        )
+        restored = _restore_original_codes(result, market_codes, normalized_codes)
+        market_result = _prepare_data_map(restored, interval)
         if market_result:
             served_by.add(src_name)
             for code in market_result:
                 caliber_stamps[code] = (src_name, frame_caliber(market_result[code], src_name, market, code))
         missing = [code for code in market_codes if code not in market_result]
 
-        # Retry only missing symbols so a partial primary response does not
-        # silently shrink the requested universe or refetch successful data.
+        # Retry only symbols without usable bars. A returned key alone does
+        # not serve the symbol if validation or resampling removes every bar.
         for fb_name in FALLBACK_CHAINS.get(market, []):
             if not missing:
                 break
@@ -1855,9 +1914,10 @@ def _fetch_auto(codes: List[str], config: dict, interval: str = "1D") -> dict:
                 continue
             fb_codes = _normalize_codes(missing, fb_name)
             fallback_result = fb_loader.fetch(
-                fb_codes, start_date, end_date, interval=interval
+                fb_codes, start_date, end_date, interval=fetch_interval
             )
-            mapped = _restore_original_codes(fallback_result, missing, fb_codes)
+            restored = _restore_original_codes(fallback_result, missing, fb_codes)
+            mapped = _prepare_data_map(restored, interval)
             if mapped:
                 market_result.update(mapped)
                 missing = [code for code in missing if code not in mapped]
@@ -1870,7 +1930,7 @@ def _fetch_auto(codes: List[str], config: dict, interval: str = "1D") -> dict:
                 )
 
         if missing:
-            served = sorted(set(merged) - set(missing))
+            served = sorted(set(merged) | set(market_result))
             raise NoAvailableSourceError(
                 f"incomplete data for {market}; missing symbols: {missing}; "
                 f"served symbols: {served}"
@@ -1882,7 +1942,7 @@ def _fetch_auto(codes: List[str], config: dict, interval: str = "1D") -> dict:
     return merged
 
 
-def fetch_data_map(config: dict) -> DataFetchResult:
+def fetch_data_map(config: dict, *, roots: FileRoots) -> DataFetchResult:
     """Fetch and sanitize bars through the canonical loader registry.
 
     This is the shared entry point for backtest execution and reconstruction
@@ -1890,6 +1950,7 @@ def fetch_data_map(config: dict) -> DataFetchResult:
 
     Args:
         config: Backtest configuration containing codes, dates, source, and interval.
+        roots: Trusted file roots used to validate a frozen input manifest.
 
     Returns:
         Data and effective routing metadata. The input config is not mutated.
@@ -1903,12 +1964,25 @@ def fetch_data_map(config: dict) -> DataFetchResult:
         NoAvailableSourceError: If a requested symbol cannot be served.
     """
     config = copy.deepcopy(config)
+    if config.get("frozen_data_manifest"):
+        from backtest.frozen import load_frozen_benchmark, load_frozen_frames
+
+        manifest_path = config["frozen_data_manifest"]
+        frames, manifest = load_frozen_frames(manifest_path, config, roots=roots)
+        reference = load_frozen_benchmark(manifest_path, manifest, config)
+        return DataFetchResult(
+            frames, list(frames), config.get("source", "auto"),
+            _AutoLoader(frames, name="local", benchmark_input=reference),
+            manifest.get("sources", [config.get("source", "auto")]), manifest.get("caliber_warning"),
+        )
+    with ohlc_price_policy(config.get("allow_nonpositive_prices") is True):
+        return _fetch_source_data_map(config)
+
+
+def _fetch_source_data_map(config: dict) -> DataFetchResult:
     source = str(config.get("source") or "yahoo")
     codes = list(config.get("codes") or [])
-    # Weekly and monthly bars are built from daily ones after the fetch, so
-    # every loader below is asked for daily bars (#1479).
     requested_interval = str(config.get("interval") or "1D")
-    interval = source_interval(requested_interval)
 
     # ``local:`` picks the loader; the instrument is the bare symbol. Everything
     # downstream (engine, signals, artifacts, run card) sees the bare symbol, so
@@ -1925,7 +1999,7 @@ def fetch_data_map(config: dict) -> DataFetchResult:
 
     caliber_stamps: dict[str, tuple[str, str]] = {}
     if source == "auto":
-        data_map = _fetch_auto(codes, config, interval)
+        data_map = _fetch_auto(codes, config, requested_interval)
         codes = bare
         loader: Any = _AutoLoader(data_map)
         # Prefer the loaders that actually served rows; the symbol-pattern guess
@@ -1936,6 +2010,7 @@ def fetch_data_map(config: dict) -> DataFetchResult:
             str(name) for name in recorded or [] if str(name).strip()
         ] or sorted(_group_codes_by_source(codes))
     else:
+        fetch_interval = source_interval(requested_interval)
         codes = _normalize_codes(codes, source)
         primary_source = source
         loader = _get_loader(source)()
@@ -1951,12 +2026,15 @@ def fetch_data_map(config: dict) -> DataFetchResult:
                 source,
                 served_by,
             )
-        data_map = loader.fetch(
-            codes,
-            config.get("start_date", ""),
-            config.get("end_date", ""),
-            fields=config.get("extra_fields") or None,
-            interval=interval,
+        data_map = _prepare_data_map(
+            loader.fetch(
+                codes,
+                config.get("start_date", ""),
+                config.get("end_date", ""),
+                fields=config.get("extra_fields") or None,
+                interval=fetch_interval,
+            ),
+            requested_interval,
         )
         # The local loader keys ``local:AAPL.US`` by ``AAPL.US``. Compare and
         # continue with the bare symbol, or a served symbol is counted as
@@ -2012,11 +2090,12 @@ def fetch_data_map(config: dict) -> DataFetchResult:
                         fallback_codes,
                         config.get("start_date", ""),
                         config.get("end_date", ""),
-                        interval=interval,
+                        interval=fetch_interval,
                     )
-                    mapped = _restore_original_codes(
+                    restored = _restore_original_codes(
                         fallback_result, market_missing, fallback_codes
                     )
+                    mapped = _prepare_data_map(restored, requested_interval)
                     if mapped:
                         data_map.update(mapped)
                         market_missing = [code for code in market_missing if code not in mapped]
@@ -2044,13 +2123,6 @@ def fetch_data_map(config: dict) -> DataFetchResult:
                 f"served symbols: {sorted(data_map)}"
             )
 
-    data_map = {
-        code: resample_bars(frame, requested_interval)
-        for code, frame in _sanitize_data_map(data_map).items()
-    }
-    caliber_stamps = {
-        code: stamp for code, stamp in caliber_stamps.items() if code in data_map
-    }
     # Both warnings can apply at once (a yahoo+fmp basket mixes calibers
     # *and* serves an additive one), and each says something the other does not,
     # so they are reported together rather than one shadowing the other.
@@ -2077,23 +2149,18 @@ def fetch_data_map(config: dict) -> DataFetchResult:
     )
 
 
+def _prepare_data_map(data_map: dict, interval: str) -> dict:
+    """Return the symbols that have bars left at the requested interval."""
+    prepared = {}
+    for code, frame in _sanitize_data_map(data_map).items():
+        bars = resample_bars(frame, interval)
+        if not bars.empty:
+            prepared[code] = bars
+    return prepared
+
+
 def _sanitize_data_map(data_map: dict) -> dict:
-    """Drop structurally-invalid OHLC bars from every fetched frame.
-
-    Each loader only drops NaN rows, so a bar that violates the OHLC
-    invariants (``high < low``, a non-positive price, or a high/low that fails
-    to bracket open/close) can still reach the backtest and surface as NaN/inf
-    metrics. Applying :func:`validate_ohlc` here — the single point every
-    fetched map converges through — guards every source uniformly (``auto``,
-    single-source, runtime fallback, and any future loader), so the per-loader
-    checks no longer have to be added one at a time.
-
-    Args:
-        data_map: ``code -> DataFrame`` map as returned by a loader fetch.
-
-    Returns:
-        The same mapping with each frame's invalid bars removed.
-    """
+    """Apply the same OHLC validation to all strategy and benchmark feeds."""
     return {code: validate_ohlc(frame) for code, frame in data_map.items()}
 
 
@@ -2110,6 +2177,8 @@ class _AutoLoader:
         data_map: dict,
         inner: Any = None,
         name: str | None = None,
+        *,
+        benchmark_input: "FrozenBenchmarkInput | None" = None,
     ) -> None:
         """Wrap a fetched snapshot.
 
@@ -2119,9 +2188,11 @@ class _AutoLoader:
                 the snapshot does not hold. ``None`` serves the snapshot alone.
             name: Source name of ``inner``. When ``None`` the adapter exposes no
                 ``name``: a bare snapshot does not stand for any one source.
+            benchmark_input: Optional separate reference, never returned by fetch.
         """
         self._data = data_map
         self._inner = inner
+        self.benchmark_input = benchmark_input
         if name is not None:
             self.name = name
 

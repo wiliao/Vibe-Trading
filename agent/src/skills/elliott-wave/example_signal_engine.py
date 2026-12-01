@@ -424,9 +424,9 @@ def _fetch_yahoo(
     Raises:
         KeyError: API 返回格式异常时。
     """
-    import requests
+    from src.data_gateway.reads import public_http_get
 
-    resp = requests.get(
+    resp = public_http_get(
         f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}",
         params={"range": range_, "interval": interval},
         headers={"User-Agent": "Mozilla/5.0"},

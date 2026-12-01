@@ -213,9 +213,11 @@ Re-estimate these from your own sample; they are starting assumptions, not measu
 ```
 
 **Recommendations**:
-- US equities: `commission = 0.0005` (conservative; fold in spread and impact)
-- Canada (TSX): `commission = 0.001`
-- Canada (TSXV): `commission = 0.002-0.003` (thin books, wide spreads)
+- US equities: `slippage_us = 0.0005` means 5 bps per side applied to execution
+  prices. Broker commission is zero; a nonzero generic `commission` is refused.
+- Canada: `slippage_ca` (defaults to `slippage_us`) and `ca_commission` are
+  separate keys. Canadian commission varies by broker, so nothing is assumed —
+  set the rate you actually pay, and widen `slippage_ca` for thin TSXV books.
 
 ## Backtest Execution Assumptions
 

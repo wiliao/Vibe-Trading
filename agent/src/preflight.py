@@ -30,7 +30,8 @@ class CheckResult:
 
 def _check_llm_provider() -> CheckResult:
     """Verify LLM provider connectivity."""
-    from src.providers.llm import _ensure_dotenv, _sync_provider_env, provider_diagnostics
+    from src.providers.settings import _ensure_dotenv, _sync_provider_env
+    from src.providers.diagnostics import provider_diagnostics
 
     _ensure_dotenv()
     # The EnvConfig singleton may have been cached before _ensure_dotenv()
@@ -60,7 +61,9 @@ def _check_llm_provider() -> CheckResult:
         )
 
     _sync_provider_env()
-    diagnostics = provider_diagnostics()
+    from src.product.tool_policy import ToolPolicy
+
+    diagnostics = provider_diagnostics(policy=ToolPolicy.from_config(get_env_config()))
     base_url = os.getenv("OPENAI_BASE_URL", "") or os.getenv("OPENAI_API_BASE", "")  # noqa: env-gate — diagnostic base URL fallback
     proxy_label = ",".join(sorted(diagnostics.get("proxy", {}).keys())) or "none"
     diag_hint = (

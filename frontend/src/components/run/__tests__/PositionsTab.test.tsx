@@ -1,5 +1,6 @@
+import i18n from "@/i18n";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Mock } from "vitest";
 import type { RunData } from "@/lib/api";
 import { PositionsTab } from "../PositionsTab";
@@ -119,8 +120,36 @@ describe("PositionsTab", () => {
     }) as typeof echarts.init);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    cleanup();
+    await i18n.changeLanguage("en");
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["en", "US equity", "Canada equity"], ["zh-CN", "美股", "加股"],
+    ["ja", "米国株", "カナダ株"], ["ko", "미국 주식", "캐나다 주식"],
+    ["ar", "أسهم أمريكية", "أسهم كندية"], ["fa", "سهام آمریکا", "سهام کانادا"],
+    ["es", "Renta variable EE. UU.", "Renta variable Canadá"], ["de", "US-Aktien", "Kanada-Aktien"],
+    ["pt-BR", "Ações dos EUA", "Ações do Canadá"], ["id", "Saham AS", "Saham Kanada"],
+    ["tr", "ABD hissesi", "Kanada hissesi"],
+  ])("renders US and Canada venues with the translated chart labels in %s", async (language, usLabel, caLabel) => {
+    await i18n.changeLanguage(language);
+    render(<PositionsTab run={makeRun([
+      { timestamp: "2024-01-01", "AAPL.US": "0.6", "RY.TO": "0.4" },
+    ])} />);
+
+    // Inspect the real component's chart output, not just its label dictionary.
+    await waitFor(() => expect(barCategoryAxes()).toContainEqual(expect.arrayContaining([usLabel, caLabel])));
+    const slices = charts.flatMap((chart) => chart.setOption.mock.calls.flatMap(([option]) =>
+      (option.series ?? []).filter((series: { type: string }) => series.type === "pie")
+        .flatMap((series: { data: Array<{ name: string; assetClassLabel: string }> }) => series.data),
+    ));
+    expect(slices).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "AAPL.US", assetClassLabel: usLabel }),
+      expect.objectContaining({ name: "RY.TO", assetClassLabel: caLabel }),
+    ]));
+    expect(screen.queryByRole("button", { name: i18n.t("runDetail.positions.resolveIndustries") })).not.toBeInTheDocument();
   });
 
   const multiSymbolRows = [

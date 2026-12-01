@@ -155,7 +155,12 @@ class BenchRequest(BaseModel):
 
     zoo: str = Field(..., min_length=1, max_length=64)
     request_id: str | None = Field(None, pattern=r"^[a-f0-9]{32}$")
-    universe: str = Field(..., min_length=1, max_length=64)
+    universe: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        description="Benchmark panel: sp500",
+    )
     period: str = Field(..., min_length=4, max_length=32)
     top: int = Field(20, ge=1, le=500)
     alpha_id: str | None = Field(None, pattern=r"^[a-z][a-z0-9]+_[a-z0-9_]{1,64}$")
@@ -184,7 +189,12 @@ class CompareRequest(BaseModel):
 
     alpha_ids: list[str] = Field(..., min_length=2, max_length=50)
     request_id: str | None = Field(None, pattern=r"^[a-f0-9]{32}$")
-    universe: str = Field(..., min_length=1, max_length=64)
+    universe: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        description="Benchmark panel: sp500",
+    )
     period: str = Field(..., min_length=4, max_length=32)
     sort: str = Field("ir", min_length=1, max_length=32)
 

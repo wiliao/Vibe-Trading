@@ -135,6 +135,14 @@ function BrowseView() {
   const [total, setTotal] = useState(0);
   const toggleSelected = (id: string) => setDraft((d) => ({ ...d, selected: d.selected.includes(id) ? d.selected.filter((v) => v !== id) : [...d.selected, id] }));
 
+  const selectedAlpha = selected.size === 1 ? alphas.find((a) => selected.has(a.id)) : undefined;
+  // Retain the existing US/CN preference for factors that support several markets.
+  // Metadata universes translate through the one shared table; the US+Canada
+  // build ships a single panel, so that panel is also the fallback.
+  const selectedBenchUniverse = (selectedAlpha?.universe ?? [])
+    .map((u) => BENCH_UNIVERSE_FOR_METADATA[u])
+    .find(Boolean) ?? "sp500";
+
   const compareHref =
     selected.size >= 2
       ? `/alpha-zoo/compare?ids=${[...selected].map(encodeURIComponent).join(",")}`
@@ -313,7 +321,7 @@ function BrowseView() {
           {selected.size >= 2 ? ` (${selected.size})` : ""}
         </Link>
         <Link
-          to={selected.size === 1 ? `/alpha-zoo/bench?alpha_id=${encodeURIComponent([...selected][0])}&zoo=${encodeURIComponent(alphas.find((a) => a.id === [...selected][0])?.zoo ?? "alpha101")}&universe=sp500` : selected.size > 1 ? compareHref : "/alpha-zoo/bench"}
+          to={selected.size === 1 ? `/alpha-zoo/bench?alpha_id=${encodeURIComponent([...selected][0])}&zoo=${encodeURIComponent(selectedAlpha?.zoo ?? "alpha101")}&universe=${selectedBenchUniverse}` : selected.size > 1 ? compareHref : "/alpha-zoo/bench"}
           className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition"
         >
           <Play className="h-3.5 w-3.5" aria-hidden="true" /> {selected.size ? i18n.t("analysis.evaluateSelected", { count: selected.size }) : i18n.t("alphaZoo.runBenchmark")}

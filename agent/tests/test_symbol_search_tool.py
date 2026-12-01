@@ -7,11 +7,16 @@ All HTTP is mocked at the client functions the tool imports
 
 from __future__ import annotations
 
+from src.tools.path_utils import FileRoots
+from src.config.accessor import get_env_config
+
+
 import json
 from unittest.mock import patch
 
 import pytest
 
+from evals.grounding.ledger import GroundingLedger
 from src.trading import profiles as trading_profiles
 from src.tools import symbol_search_tool as ss
 
@@ -115,6 +120,42 @@ class TestSymbolSearchSuccess:
         assert candidate is not None
         assert candidate["symbol"] == "TD.TO"
         assert candidate["market"] == "ca"
+
+    def test_us_multiclass_share_maps_to_us_suffix(self):
+        # Yahoo writes Berkshire B as BRK-B. It must map to BRK-B.US (market
+        # "us"), not stay bare on "global" where the data layer cannot resolve
+        # it and an explicit BRK-B.US query finds nothing.
+        quote = {
+            "symbol": "BRK-B",
+            "shortname": "Berkshire Hathaway B",
+            "exchange": "NYQ",
+            "quoteType": "EQUITY",
+        }
+        candidate = ss._yahoo_candidate(quote)
+        assert candidate is not None
+        assert candidate["symbol"] == "BRK-B.US"
+        assert candidate["market"] == "us"
+
+    def test_eastmoney_and_yahoo_corroborate_the_same_share_class(self):
+        em = ss._eastmoney_candidate({"Code": "BRK_B", "QuoteID": "106.BRK_B"})
+        yahoo = ss._yahoo_candidate({"symbol": "BRK-B", "exchange": "NYQ", "quoteType": "EQUITY"})
+        merged = ss._merge_candidates([em, yahoo])
+        assert [c["symbol"] for c in merged] == ["BRK-B.US"]
+        assert "yahoo" in merged[0]["also_from"]
+        assert ss._eastmoney_candidate({"Code": "BWA", "QuoteID": "106.BW_A"}) is None
+
+    def test_crypto_hyphen_symbol_stays_native(self):
+        # BTC-USD must not gain a .US suffix merely because it has a hyphen.
+        quote = {
+            "symbol": "BTC-USD",
+            "shortname": "Bitcoin USD",
+            "exchange": "CCC",
+            "quoteType": "CRYPTOCURRENCY",
+        }
+        candidate = ss._yahoo_candidate(quote)
+        assert candidate is not None
+        assert candidate["symbol"] == "BTC-USD"
+        assert candidate["market"] == "global"
 
     def test_limit_clamped_and_applied(self):
         with patch.object(
@@ -594,7 +635,9 @@ class TestUsSuffixQuery:
 
         assert search.call_args.args[0] == "BRK-B"
         symbols = [c["symbol"] for c in data["candidates"]]
-        assert symbols == ["BRK-B"]
+        # The provider is searched with Yahoo's hyphen spelling, but the
+        # candidate keeps the project identity the user actually asked for.
+        assert symbols == ["BRK.B.US"]
 
     def test_us_suffixed_query_resolves_project_symbol_with_cik(self):
         """A bare Yahoo hit re-suffixes to ``.US`` and gets its SEC CIK."""

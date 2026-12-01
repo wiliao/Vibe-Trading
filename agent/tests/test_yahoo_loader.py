@@ -316,7 +316,7 @@ class TestFetch:
     def test_removed_market_suffixes_are_not_claimed(self):
         # Irish ISE and A-share suffixes are out of scope and must not be claimed.
         assert not _is_supported("DCC.IL")
-        assert not _is_supported("601398.SH")
+        assert not _is_supported("200002.SZ")
         good_rows = [_row("2024-01-02", 10, 11, 9, 10.5, 1000)]
 
         def fake_chart(symbol, **_kwargs):
@@ -382,3 +382,12 @@ def test_fetch_admits_a_line_only_in_its_markets_currency(
     assert (symbol in out) is admitted
     if admitted:
         assert out[symbol].attrs["quote_currency"] == declared
+
+
+def test_intraday_normalization_declares_utc_bar_open():
+    frame = _rows_to_frame(
+        [_intraday_stamped_row("2026-11-12", 10, 11, 9, 10, 100)],
+        "2026-11-12", "2026-11-12", interval="1m",
+    )
+    assert frame.index[0] == pd.Timestamp("2026-11-12 14:30")
+    assert frame.attrs == {"timezone": "UTC", "timestamp_basis": "bar_open"}

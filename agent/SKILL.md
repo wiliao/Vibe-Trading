@@ -1,7 +1,7 @@
 ---
 name: vibe-trading
-version: 0.1.18
-description: Professional finance research toolkit — backtesting (2 engines + benchmark comparison panel), factor analysis, Alpha Zoo (281 pre-built alphas across qlib158/alpha101/academic/fundamental), options pricing, 58 finance skills, 25 multi-agent swarm teams, Trade Journal analyzer, and Shadow Account (extract → backtest → render) across 10 market-data sources (yahoo, yfinance, stooq, sina, eastmoney, local, plus optional-key finnhub/alphavantage/tiingo/fmp).
+version: 0.1.19
+description: Professional finance research toolkit — backtesting (2 engines + benchmark comparison panel), factor analysis, Alpha Zoo (281 pre-built alphas across qlib158/alpha101/academic/fundamental), options pricing, 60 finance skills, 26 multi-agent swarm teams, Trade Journal analyzer, and Shadow Account (extract → backtest → render) across 10 market-data sources (yahoo, yfinance, stooq, sina, eastmoney, local, plus optional-key finnhub/alphavantage/tiingo/fmp).
 dependencies:
   python: ">=3.11"
   pip:
@@ -20,7 +20,7 @@ mcp:
 
 # Vibe-Trading
 
-Professional finance research toolkit with AI-powered backtesting (2 engines), multi-agent teams, 58 specialized skills, the **Alpha Zoo** (281 pre-built quantitative alphas across qlib158 / alpha101 / academic / fundamental with one-line CLI benchmarking), and the Shadow Account loop — extract your implicit trading rules from a journal, backtest them across US/Canada equities, then see where they would have served you better.
+Professional finance research toolkit with AI-powered backtesting (2 engines), multi-agent teams, 60 specialized skills, the **Alpha Zoo** (281 pre-built quantitative alphas across qlib158 / alpha101 / academic / fundamental with one-line CLI benchmarking), and the Shadow Account loop — extract your implicit trading rules from a journal, backtest them across US/Canada equities, then see where they would have served you better.
 
 ## Setup
 
@@ -50,7 +50,7 @@ Add to your agent's MCP config:
 
 ### API Key Requirements
 
-Core research MCP tools work with zero API keys for US/Canada research. After `pip install`, backtesting, market data, factor analysis, options pricing, chart patterns, web search, document reading, trade journal analysis, shadow-account extraction/backtest/report, the Alpha Zoo (281 pre-built alphas), and all 58 skills are ready to use. IBKR tools require a local TWS / IB Gateway session; `run_swarm` requires an LLM key.
+Core research MCP tools work with zero API keys for US/Canada research. After `pip install`, backtesting, market data, factor analysis, options pricing, chart patterns, web search, document reading, trade journal analysis, shadow-account extraction/backtest/report, the Alpha Zoo (281 pre-built alphas), and all 60 skills are ready to use. IBKR tools require a local TWS / IB Gateway session; `run_swarm` requires an LLM key.
 
 | Feature | Key needed | When |
 |---------|-----------|------|
@@ -86,7 +86,7 @@ Example workflow:
 4. Use `backtest()` to run and get metrics (Sharpe, return, drawdown, etc.)
 
 ### Multi-Agent Swarm Teams
-25 pre-built agent teams for complex research:
+26 pre-built agent teams for complex research:
 - **Investment Committee**: bull/bear debate → risk review → PM decision
 - **Global Equities Desk**: US/Canada equity research + cross-listing checks → global strategist
 - **Earnings Research Desk**: fundamentals + revisions + options → earnings strategist
@@ -94,9 +94,59 @@ Example workflow:
 - **ETF Allocation Desk**: ETF screening + macro allocation + risk budgeting → portfolio optimizer
 - **Quant Strategy Desk**: screening → factor research → backtest → risk audit
 - **Risk Committee**: drawdown, tail risk, regime analysis
+- **Research**: source collection → requested calculations → report; task tools and selected evidence enforce the handoff
 - And 18 more specialized teams
 
 Use `list_swarm_presets()` to see all teams, then `run_swarm()` to execute.
+
+For a collection → calculation → report workflow, select `research` and pass
+`data_request`, `analysis_request` and `report_request` in `variables`: data
+coverage in the first, the requested calculations in the second, the report
+question, audience and language in the third. All three are required; a run that
+lacks one is refused before any task starts, and none is inferred by copying the
+whole question into every task. Collection has no shell or calculation tool; the
+editor has only `read_file` and `write_file`. The analyst delivers `metrics.json`
+and `compute.py`; the runtime copies `metrics.json` into the editor's workspace,
+and the editor receives the metrics, the computation source, the collected source
+metadata and the successful shell record whose output hash matches the metric
+file. A missing execution record stays an explicit gap. This preset skips the
+run-level recent-price prefetch and gets its data through the collection task.
+
+A preset task can narrow `tools` within its agent's whitelist (`[]` means no
+tools; omitted inherits; a tool outside the agent's list is refused when the run
+is built). `input_from: {alias: task_id}` keeps the full report-and-evidence
+handoff. To hand over only selected evidence instead:
+
+```yaml
+input_from:
+  data:
+    task: collect
+    kinds: [observation]
+  results:
+    task: analyze
+    files:
+      - {path: metrics.json, copy_to: metrics.json, execution: true}
+      - compute.py
+```
+
+`kinds` picks recorded tool observations (inherited sources included),
+`calculation` (the producer's own shell and `quantlib_call` records) and
+`analysis` (every file the producer wrote); `files` names producer-workspace
+files. Kinds and files are additive. A selected alias never receives the
+producer's prose report. A missing kind or file is listed under `unavailable`,
+never replaced by another source. `copy_to` copies the file into the consumer's
+workspace and refuses to overwrite a changed copy or a runtime path;
+`execution: true` binds the file to a successful shell record of its current
+hash, and a missing record is a gap, not a rerun. Selected values arrive within
+the tool-result size budget; a larger value keeps its file reference. The full
+copy of every upstream observation, calculation and file stays in
+`upstream/audit.json`. These record provenance, not semantic verification.
+Selectors are checked before dispatch (unknown task, task not upstream in the
+DAG, path outside the workspace). `read_file` and `__data_ref__` select one JSON
+value with an RFC 6901 `pointer`; a pointer that names nothing is an error, never
+the whole document. `/swarm inspect research` or
+`vibe-trading --swarm-inspect research` shows the task tools, input bindings,
+prefetch setting and DAG without a model call.
 
 ### Alpha Zoo (281 pre-built alphas)
 One-line cross-sectional IC / IR / alive-reversed-dead categorisation across four bundled zoos:
@@ -107,7 +157,7 @@ One-line cross-sectional IC / IR / alive-reversed-dead categorisation across fou
 
 Each alpha ships with `__alpha_meta__` (formula LaTeX + theme + universe + warmup + columns required), guarded by an AST purity gate + 300-row lookahead sentinel test. Use the `vibe-trading alpha {list,show,bench,compare,export-manifest}` CLI, the `/alpha/*` REST routes (browser at `/alpha-zoo`), or compose multi-factor signals via `ZooSignalEngine.from_zoo(...)`.
 
-### Finance Skills (58)
+### Finance Skills (61)
 Comprehensive knowledge base covering:
 - Technical analysis (candlestick, Elliott wave, Ichimoku, SMC, harmonic, technical-basic)
 - Quantitative methods (factor research, ML strategy, pair trading, multi-factor)
@@ -119,28 +169,32 @@ Comprehensive knowledge base covering:
 
 Use `load_skill(name)` to access full methodology docs with code templates.
 
-## Available MCP Tools (66)
+## Available MCP Tools (71)
 
 | Tool | Description | API Key |
 |------|-------------|---------|
-| `list_skills` | List all 58 finance skills | None |
+| `list_skills` | List all 60 finance skills | None |
 | `load_skill` | Load full skill documentation | None |
 | `start_research_goal` | Create an auditable research goal | None |
 | `get_research_goal` | Read the current research goal | None |
 | `add_goal_evidence` | Attach evidence to a research goal | None |
 | `update_research_goal_status` | Update goal lifecycle status | None |
+| `update_research_goal` | Update the current goal's objective, status or notes | None |
+| `research_lab` | Frozen-input cost scenarios, training-only parameter selection and OOS/holdout, factor contracts and offline task replay | None |
 | `backtest` | Run vectorized backtest engine | None* |
 | `factor_analysis` | IC/IR analysis + layered backtest | None* |
 | `alpha_zoo` | Browse bundled alpha metadata and registry health | None |
 | `alpha_bench` | Benchmark one alpha or a complete zoo | None* |
 | `analyze_options` | Black-Scholes price + Greeks | None |
 | `analyze_options_payoff` | Multi-leg expiry payoff + spot/IV scenarios | None |
+| `compare_options_strategies` | Compare named option strategies on shared expiry and spot/IV grids | None |
 | `pattern_recognition` | Detect chart patterns (H&S, double top, etc.) | None |
 | `get_market_data` | Fetch OHLCV data (auto-detect + ordered fallback across 10 sources) | None* |
 | `get_fund_flow` | Capital fund-flow (main/retail net inflow) | None* |
 | `get_stock_news` | Market & company news headlines | None* |
 | `get_sec_filings` | SEC EDGAR filings (10-K/10-Q/8-K, etc.) | None |
 | `get_financial_statements` | Income / balance / cash-flow statements | None* |
+| `history_data` | Plan/resume quota-bounded historical datasets through compatible market/interval routes; unsampled pages with explicit coverage status | None |
 | `get_options_chain` | Options chain (strikes, IV, OI, Greeks) | None* |
 | `get_stock_profile` | Valuation, analyst estimates & institutional holdings (US/Canada) | None |
 | `screen_market` | Market screener with fundamental/technical filters | None* |
@@ -153,7 +207,7 @@ Use `load_skill(name)` to access full methodology docs with code templates.
 | `read_url` | Fetch web page as Markdown | None |
 | `read_document` | Extract text from PDF/DOCX/XLSX/PPTX/images | None |
 | `write_file` | Write files (config, strategy code) | None |
-| `read_file` | Read file contents | None |
+| `read_file` | Read file contents, or one JSON value by RFC 6901 pointer | None |
 | `read_run_artifact` | Structured run-artifact reads (rows / downsample / meta) | None |
 | `list_strategies` | Browse discoverable strategies (Alpha Zoo + SDM store) | None |
 | `query_strategies` | Evidence-gated query: regime / Sharpe / quality / cost filters | None |
@@ -167,6 +221,7 @@ Use `load_skill(name)` to access full methodology docs with code templates.
 | `scan_shadow_signals` | Today's symbols matching the shadow's cadence | None |
 | `list_swarm_presets` | List multi-agent team presets | None |
 | `run_swarm` | Execute a multi-agent research team | LLM key |
+| `cancel_swarm` | Request cooperative cancellation by run ID | None |
 | `get_swarm_status` | Poll swarm run status without blocking | None |
 | `get_run_result` | Get final report and task summaries | None |
 | `list_runs` | List recent swarm runs with metadata | None |
@@ -184,7 +239,7 @@ Use `load_skill(name)` to access full methodology docs with code templates.
 | `etf_holdings` | ETF look-through — SEC N-PORT filings for U.S.-listed funds | None |
 | `prediction_market` | Event-contract search/market/history as labelled implied probability | None |
 | `research_papers` | arXiv + OpenAlex search/read with source-anchored claim extraction | None |
-| `quantlib_call` | Pure-compute finance math — 308 functions across 24 quantlib modules | None |
+| `quantlib_call` | Pure-compute finance math: 237 read-only callables across 26 modules (313 library exports) | None |
 | `cashflow_performance` | XIRR / MOIC / DPI / TVPI / TWR / Modified Dietz over dated cash flows | None |
 | `sentiment` | Local lexicon text scoring + crypto Fear & Greed Index | None |
 | `technical_indicators` | RSI / MACD / Bollinger / SMA / EMA through the existing loaders | None* |
@@ -198,7 +253,7 @@ Use `load_skill(name)` to access full methodology docs with code templates.
 pip install vibe-trading-ai
 ```
 
-That's it — no API keys needed for US and Canada markets. Start using `backtest`, `get_market_data`, `analyze_options`, `analyze_trade_journal`, `extract_shadow_strategy`, `web_search`, the **Alpha Zoo** (`vibe-trading alpha bench --zoo qlib158 --universe sp500 --period 2018-2025`), and all 58 skills immediately.
+That's it — no API keys needed for US and Canada markets. Start using `backtest`, `get_market_data`, `analyze_options`, `analyze_trade_journal`, `extract_shadow_strategy`, `web_search`, the **Alpha Zoo** (`vibe-trading alpha bench --zoo qlib158 --universe sp500 --period 2018-2025`), and all 60 skills immediately.
 
 ## Loading Tools from External MCP Servers
 

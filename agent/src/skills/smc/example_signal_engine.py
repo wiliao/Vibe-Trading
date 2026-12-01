@@ -33,9 +33,9 @@ def _fetch_yahoo(symbol: str, interval: str = "1d", range_: str = "2y") -> pd.Da
     Returns:
         包含 open/high/low/close/volume 列的 DataFrame，index 为 datetime。
     """
-    import requests
+    from src.data_gateway.reads import public_http_get
 
-    resp = requests.get(
+    resp = public_http_get(
         f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}",
         params={"range": range_, "interval": interval},
         headers={"User-Agent": "Mozilla/5.0"},

@@ -32,6 +32,16 @@ class GlobalEquityEngine(BaseEngine):
     """
 
     def __init__(self, config: dict, market: str = "us"):
+        from backtest.engines._market_hooks import _detect_market
+
+        if (market == "us" and config.get("commission", 0)
+                and all(_detect_market(code) == "us_equity" for code in config.get("codes", []))):
+            raise ValueError(
+                "US equities do not apply the generic 'commission' setting. "
+                "Remove it; use 'slippage_us' for per-side execution slippage "
+                "(5 bps = 0.0005). US broker commission is zero in this engine. "
+                "Do not describe a commission setting as slippage."
+            )
         config = {**config, "leverage": config.get("leverage", 1.0)}
         super().__init__(config)
         self.market = market
@@ -46,6 +56,23 @@ class GlobalEquityEngine(BaseEngine):
     def can_execute(self, symbol: str, direction: int, bar: pd.Series) -> bool:
         """Allow same-session trading in both directions for both markets."""
         return True
+
+    def _engine_diagnostics(self) -> dict[str, Any]:
+        """Report the effective execution costs this run applied.
+
+        Both surviving markets size in shares and pay slippage per side,
+        so the card states the rates rather than leaving them implied by a
+        config key.
+        """
+        if self.market in ("us", "ca"):
+            return {"execution_costs": {
+                "market": f"{self.market}_equity",
+                "slippage_config_key": f"slippage_{self.market}",
+                "slippage_buy_rate": self._execution_price(1.0, 1) - 1.0,
+                "slippage_sell_rate": 1.0 - self._execution_price(1.0, -1),
+                "commission_rate": self._execution_commission(1.0, 1.0, 1, True),
+            }}
+        return {}
 
     def round_size(self, raw_size: float, price: float) -> float:
         """US: fractional; Canada: whole shares.

@@ -10,12 +10,19 @@ went inconsistent with each other in the same metrics dict.
 
 from __future__ import annotations
 
+from src.tools.path_utils import FileRoots
+from src.config.accessor import get_env_config
+
+
 import pandas as pd
 import pytest
+import yaml
 
 from backtest.benchmark import BenchmarkResult
 from backtest.engines.global_equity import GlobalEquityEngine
+from backtest.loaders import local_loader
 from backtest.metrics import bar_returns, buy_and_hold_return
+from backtest.runner import _AutoLoader, fetch_data_map
 
 
 class _FakeLoader:
@@ -23,7 +30,7 @@ class _FakeLoader:
         self._bars = bars
 
     def fetch(self, *args, **kwargs):
-        return {"000001.SZ": self._bars.copy()}
+        return {"AAPL.US": self._bars.copy()}
 
 
 class _FlatSignal:
@@ -36,10 +43,10 @@ class _FlatSignal:
 
 def _config(tmp_path, dates: pd.DatetimeIndex) -> dict:
     return {
-        "codes": ["000001.SZ"],
+        "codes": ["AAPL.US"],
         "start_date": str(dates[0].date()),
         "end_date": str(dates[-1].date()),
-        "source": "tushare",
+        "source": "yahoo",
         "initial_cash": 1_000_000.0,
         "benchmark": "BENCH",
     }
@@ -60,7 +67,7 @@ def test_excess_return_matches_corrected_benchmark_return(monkeypatch, tmp_path)
 
     # Benchmark price series with a non-positive-prior-price bar: a
     # suspended/zero-printed bar mid-series, the exact hazard class #872
-    # already treats as real (China A-share suspended constituents, vendor
+    # already treats as real (vendor
     # glitches). True buy-and-hold return over this series is -50%.
     bench_close = pd.Series([100.0, 100.0, 0.0, 50.0], index=dates)
     fake_result = BenchmarkResult(
@@ -110,10 +117,10 @@ def test_excess_return_unaffected_when_no_external_benchmark(tmp_path):
         index=dates,
     )
     config = {
-        "codes": ["000002.SZ", "000001.SZ"],
+        "codes": ["000002.SZ", "AAPL.US"],
         "start_date": str(dates[0].date()),
         "end_date": str(dates[-1].date()),
-        "source": "tushare",
+        "source": "yahoo",
         "initial_cash": 1_000_000.0,
     }
 
@@ -122,5 +129,43 @@ def test_excess_return_unaffected_when_no_external_benchmark(tmp_path):
 
     assert metrics["benchmark_kind"] == "equal_weight"
     assert "benchmark_ticker" not in metrics
-    assert metrics["benchmark_label"] == "equal-weight basket (000001.SZ)"
+    assert metrics["benchmark_label"] == "equal-weight basket (AAPL.US)"
     assert metrics["excess_return"] == pytest.approx(0.0)
+
+
+def test_signed_price_policy_applies_to_the_lazily_loaded_benchmark(monkeypatch, tmp_path):
+    dates = pd.bdate_range("2026-01-05", periods=4)
+    sources = []
+    for symbol, prices in (("AAPL.US", [10.0] * 4), ("BENCH", [10.0, -2.0, -3.0, -5.0])):
+        csv_path = tmp_path / f"{symbol}.csv"
+        pd.DataFrame(
+            {
+                "date": dates,
+                "open": prices,
+                "high": prices,
+                "low": prices,
+                "close": prices,
+                "volume": [1_000] * 4,
+            }
+        ).to_csv(csv_path, index=False)
+        sources.append({"symbol": symbol, "type": "csv", "path": str(csv_path)})
+    config_path = tmp_path / "data.yaml"
+    config_path.write_text(yaml.safe_dump({"sources": sources}), encoding="utf-8")
+    monkeypatch.setattr(local_loader, "_CONFIG_PATH", config_path)
+
+    def run(label: str, allow: bool):
+        run_dir = tmp_path / label
+        run_dir.mkdir()
+        config = _config(run_dir, dates) | {"source": "local", "allow_nonpositive_prices": allow}
+        fetched = fetch_data_map(config, roots=FileRoots.from_config(get_env_config().api))
+        assert set(fetched.data_map) == {"AAPL.US"}
+        loader = _AutoLoader(fetched.data_map, inner=fetched.loader, name="local")
+        return GlobalEquityEngine(config).run_backtest(config, loader, _FlatSignal(), run_dir)
+
+    assert run("strict-before", False)["benchmark_kind"] == "equal_weight"
+    signed = run("signed", True)
+    assert signed["benchmark_kind"] == "external"
+    assert signed["benchmark_ticker"] == "BENCH"
+    assert signed["benchmark_return"] == pytest.approx(-1.5)
+    assert signed["excess_return"] == pytest.approx(1.5)
+    assert run("strict-after", False)["benchmark_kind"] == "equal_weight"

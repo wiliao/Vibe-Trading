@@ -1,0 +1,10 @@
+{
+  "markets": {
+    "us_equity": "XNYS",
+    "ca_equity": "XTSE"
+  },
+  "legacy_intraday_sources": {
+    "yahoo": {"timezone": "UTC", "timestamp_basis": "bar_open"}
+  },
+  "close_point_sources": ["yahoo"]
+}

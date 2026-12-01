@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from backtest.engines._market_hooks import _MARKET_CURRENCY, _detect_market
-from src.agent.grounding.identity import _infer_currency, _infer_venue, _scan_symbols
+from src.product.identity.normalize import _infer_currency, _infer_venue, _scan_symbols
 from src.tools.symbol_search_tool import _from_yahoo_symbol
 
 # market -> (project symbol, Yahoo's spelling of it, symbol-search label)
@@ -40,3 +40,8 @@ def test_identity_and_search_know_the_market(market: str) -> None:
     assert _infer_venue(symbol) is not None
     assert _infer_currency(symbol) == _MARKET_CURRENCY[market]
     assert _from_yahoo_symbol(yahoo_symbol, {"quoteType": "EQUITY"}) == (symbol, label)
+
+
+# Taiwan codes are numeric, and ETFs can end in a letter (00400A.TW), so the
+# letter-first suffix branch cannot see them. TPEx (.TWO) is the second venue,
+# and .TWO must not scan as a .TW match with a stray "O".

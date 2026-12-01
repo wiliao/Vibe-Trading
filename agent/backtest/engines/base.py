@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.constraints import apply_constraints_frame, load_constraints
+from backtest.loaders.base import ohlc_price_policy
 from backtest.loaders.rsshub_events import (
     FeedSpec,
     RSSHubEventProvider,
@@ -489,9 +490,7 @@ class BaseEngine(ABC):
         # "reject any open_price <= 0" behavior. An exactly-zero open is always
         # rejected (undefined size = notional / price); negatives are handled by
         # abs()-based sizing and margin below.
-        self.allow_nonpositive_prices: bool = bool(
-            config.get("allow_nonpositive_prices", False)
-        )
+        self.allow_nonpositive_prices = config.get("allow_nonpositive_prices") is True
         #: Bar fields consulted, in order, for the price-limit base price.
         #: Futures engines put ``pre_settle`` first: exchanges set the band off
         #: the previous settlement, not the previous close.
@@ -596,6 +595,21 @@ class BaseEngine(ABC):
             Rounded size.
         """
 
+    def _execution_commission(self, size: float, price: float, direction: int, is_open: bool) -> float:
+        """Apply the declared experiment multiplier to execution fees and taxes."""
+        multiplier = float(self.config.get("execution_cost_multiplier", 1.0))
+        if not math.isfinite(multiplier) or multiplier < 0:
+            raise ValueError("execution_cost_multiplier must be finite and non-negative")
+        return self.calc_commission(size, price, direction, is_open) * multiplier
+
+    def _execution_price(self, price: float, direction: int) -> float:
+        """Apply extra adverse slippage before the venue's tick-grid rounding."""
+        bps = float(self.config.get("extra_slippage_bps", 0.0))
+        if not math.isfinite(bps) or not 0 <= bps < 10000:
+            raise ValueError("extra_slippage_bps must be finite and in [0, 10000)")
+        shocked = price + abs(price) * direction * bps / 10000 if bps else price
+        return self.apply_slippage(shocked, direction)
+
     @abstractmethod
     def calc_commission(self, size: float, price: float, direction: int, is_open: bool) -> float:
         """Calculate commission for a trade.
@@ -692,7 +706,7 @@ class BaseEngine(ABC):
         price = float(raw)
         if price <= 0 and not self.allow_nonpositive_prices:
             return None
-        return self.apply_slippage(price, direction)
+        return self._execution_price(price, direction)
 
     def limit_band(
         self, symbol: str, bar: pd.Series, limit: float
@@ -916,8 +930,9 @@ class BaseEngine(ABC):
         if not data_map:
             print(json.dumps({"error": "No data fetched"}))
             sys.exit(1)
-        _reject_fundamental_fields(config)
-        data_map = _maybe_enrich_events(data_map, config)
+        # Frozen run artifacts already contain the enrichment seen by the strategy.
+        if not config.get("frozen_data_manifest"):
+            data_map = _maybe_enrich_events(data_map, config)
         data_map = self.prepare_market_data(data_map)
 
         # 2. Generate signals
@@ -977,7 +992,7 @@ class BaseEngine(ABC):
         # at its first traded open in the window, as the strategy can.
         basket_ret = _basket_entry_returns(close_df, data_map, list(ret_df.columns))
         bench_ret = basket_ret.mean(axis=1) if basket_ret.shape[1] > 0 else pd.Series(0.0, index=dates)
-        from backtest.benchmark import default_benchmark, resolve_benchmark
+        from backtest.benchmark import benchmark_from_prices, default_benchmark, resolve_benchmark
 
         basket_codes = list(ret_df.columns)
         basket_label = (
@@ -985,23 +1000,43 @@ class BaseEngine(ABC):
             else f"equal-weight basket of {len(basket_codes)} symbols"
         )
         benchmark_metadata = {"benchmark_kind": "equal_weight", "benchmark_label": basket_label}
+        external_equity = None
         requested = config.get("benchmark")
         source = config.get("source", "yfinance")
-        ticker = default_benchmark(basket_codes, source) if requested == "auto" else requested
+        frozen = bool(config.get("frozen_data_manifest"))
+        reference = getattr(loader, "benchmark_input", None) if frozen else None
+        ticker = requested
+        if requested == "auto":
+            ticker = reference.ticker if reference is not None else default_benchmark(basket_codes, source)
+        benchmark_to_save = None
         reason = "no default benchmark for the evaluated symbols" if requested == "auto" else "no benchmark requested"
         if ticker:
-            result = resolve_benchmark(
-                strategy_codes=basket_codes, source=source, explicit=ticker,
-                start_date=config.get("start_date", ""), end_date=config.get("end_date", ""),
-                interval=interval, loader=loader if source != "auto" else None,
-            )
-            window_return = result.total_return_over(dates) if result is not None else None
-            if result is not None and window_return is not None:
+            if reference is not None:
+                result = benchmark_from_prices(reference.ticker, reference.prices)
+            else:
+                # The benchmark may fetch bars after the strategy's loader scope has ended.
+                with ohlc_price_policy(config.get("allow_nonpositive_prices") is True):
+                    result = resolve_benchmark(
+                        strategy_codes=basket_codes,
+                        source="local" if frozen else source,
+                        explicit=ticker,
+                        start_date=config.get("start_date", ""),
+                        end_date=config.get("end_date", ""),
+                        interval=interval,
+                        loader=loader if source != "auto" or frozen else None,
+                    )
+            external_equity = result.normalized_equity_over(dates) if result is not None else None
+            if result is not None and external_equity is not None:
                 bench_ret = result.returns_over(dates)
                 benchmark_metadata = {
                     "benchmark_kind": "external", "benchmark_label": result.ticker,
-                    "benchmark_ticker": result.ticker, "benchmark_return": window_return,
+                    "benchmark_ticker": result.ticker,
+                    "benchmark_return": float(external_equity.iloc[-1]) - 1.0,
                 }
+                if not frozen or reference is not None:
+                    benchmark_to_save = result
+            elif reference is not None:
+                raise ValueError(f"frozen benchmark {ticker!r} lacks usable prices in the evaluation window")
             else:
                 reason = f"benchmark {ticker!r} could not be resolved over the evaluation window"
         benchmark_warning = (
@@ -1009,7 +1044,9 @@ class BaseEngine(ABC):
             if benchmark_metadata["benchmark_kind"] == "equal_weight" else None
         )
 
-        bench_equity = self.initial_capital * (1 + bench_ret).cumprod()
+        bench_equity = self.initial_capital * (
+            external_equity if external_equity is not None else (1 + bench_ret).cumprod()
+        )
 
         # 6. Metrics
         realized_turnover = calc_fill_turnover_series(self.fill_records, equity_series)
@@ -1145,8 +1182,20 @@ class BaseEngine(ABC):
             target_pos, m, valid_codes,
         )
 
+        benchmark_input = None
+        if benchmark_to_save is not None:
+            from backtest.frozen import BENCHMARK_PRICE_ARTIFACT, write_benchmark_prices
+
+            prices = benchmark_to_save.input_prices()
+            write_benchmark_prices(run_dir / BENCHMARK_PRICE_ARTIFACT, prices)
+            benchmark_input = {"ticker": benchmark_to_save.ticker, "path": BENCHMARK_PRICE_ARTIFACT}
+            if prices.index.tz is not None:
+                benchmark_input["timezone"] = str(prices.index.tz)
+
         # 9. Trust Layer run card
         card_warnings = list(config.get("content_filter_warnings") or [])
+        if frozen and requested and reference is None:
+            card_warnings.append("No frozen benchmark prices were saved; the original benchmark is not verified.")
         if config.get("_run_card_caliber_warning"):
             card_warnings.append(config["_run_card_caliber_warning"])
         if config.get("_run_card_annualisation_warning"):
@@ -1165,6 +1214,7 @@ class BaseEngine(ABC):
             data_sources=_run_card_data_sources(config, loader),
             strategy_path=run_dir / "code" / "signal_engine.py",
             warnings=card_warnings or None,
+            benchmark_input=benchmark_input,
             tool_traces=[
                 {
                     "tool": "backtest",
@@ -1388,7 +1438,7 @@ class BaseEngine(ABC):
                     _val_arr=_val_arr,
                 )
                 self._active_symbol = c
-                exit_price = self.apply_slippage(mark_price, -pos.direction)
+                exit_price = self._execution_price(mark_price, -pos.direction)
                 if not self.can_liquidate_at_end(c, last_ts):
                     # The market's sell rule (e.g. unsettled securities) also
                     # binds the terminal close: keep the position open and
@@ -1512,7 +1562,8 @@ class BaseEngine(ABC):
                 for s, ep in zip(syms, entry_prices)
             ])
 
-            margins = sizes * entry_prices / leverages
+            # abs() as in _calc_margin: collateral stays positive at a negative price.
+            margins = sizes * np.abs(entry_prices) / leverages
             pnls = directions * sizes * (current_prices - entry_prices)
             return self.capital + float(np.sum(margins + pnls))
 
@@ -1555,7 +1606,7 @@ class BaseEngine(ABC):
             if need_close:
                 if self.can_execute(symbol, 0, bar):
                     open_price = self.execution_open(bar)
-                    price = self.apply_slippage(open_price, -current_pos.direction)
+                    price = self._execution_price(open_price, -current_pos.direction)
                     self._close_position(symbol, price, ts, "signal")
                 else:
                     return  # blocked (e.g. limit-down can't sell)
@@ -1613,7 +1664,7 @@ class BaseEngine(ABC):
         elif open_price == 0 or (open_price < 0 and not self.allow_nonpositive_prices):
             rejected("invalid_price")
             return None
-        price = self.apply_slippage(open_price, direction)
+        price = self._execution_price(open_price, direction)
         if require_positive_price:
             self._validate_rebalance_values(price, positive=True)
         leverage = self._leverage_for_symbol(symbol)
@@ -1625,7 +1676,7 @@ class BaseEngine(ABC):
             rejected("zero_size")
             return None
         margin = self._calc_margin(symbol, size, price, leverage)
-        commission = self.calc_commission(
+        commission = self._execution_commission(
             size, price, direction, is_open=True
         )
         return _OpenOrder(
@@ -1722,7 +1773,7 @@ class BaseEngine(ABC):
                         continue
                     raw_price = self.execution_open(bar)
                     self._validate_rebalance_values(raw_price, positive=True)
-                    price = self.apply_slippage(raw_price, -before.direction)
+                    price = self._execution_price(raw_price, -before.direction)
                     self._validate_rebalance_values(price, positive=True)
                     reductions.append(self._plan_reduction(before, 0.0, price))
                     if target_direction == 0:
@@ -1749,8 +1800,8 @@ class BaseEngine(ABC):
             self._validate_rebalance_values(raw_price, before.leverage, leverage)
             target_notional = abs(target_weight) * equity * before.leverage
             prices = (
-                self.apply_slippage(raw_price, before.direction),
-                self.apply_slippage(raw_price, -before.direction),
+                self._execution_price(raw_price, before.direction),
+                self._execution_price(raw_price, -before.direction),
             )
             self._validate_rebalance_values(*prices, positive=True)
             sizes = tuple(
@@ -1796,7 +1847,7 @@ class BaseEngine(ABC):
                     size=size,
                     leverage=leverage,
                     margin=self._calc_margin(symbol, size, price, leverage),
-                    commission=self.calc_commission(
+                    commission=self._execution_commission(
                         size, price, before.direction, is_open=True
                     ),
                 )
@@ -1899,7 +1950,7 @@ class BaseEngine(ABC):
                     margin=self._calc_margin(
                         order.symbol, size, order.price, order.leverage
                     ),
-                    commission=self.calc_commission(
+                    commission=self._execution_commission(
                         size, order.price, order.direction, is_open=True
                     ),
                 )
@@ -1958,7 +2009,7 @@ class BaseEngine(ABC):
         realized_pnl = self._calc_pnl(
             before.symbol, before.direction, closed_size, before.entry_price, price
         )
-        exit_commission = self.calc_commission(
+        exit_commission = self._execution_commission(
             closed_size, price, before.direction, is_open=False
         )
         self._validate_rebalance_values(
@@ -2153,7 +2204,7 @@ class BaseEngine(ABC):
         self._active_symbol = pos.symbol
         pnl = self._calc_pnl(pos.symbol, pos.direction, pos.size, pos.entry_price, exit_price)
         margin = self._calc_margin(pos.symbol, pos.size, pos.entry_price, pos.leverage)
-        exit_comm = self.calc_commission(pos.size, exit_price, pos.direction, is_open=False)
+        exit_comm = self._execution_commission(pos.size, exit_price, pos.direction, is_open=False)
         return margin + pnl - exit_comm
 
     def _close_position(
@@ -2173,7 +2224,7 @@ class BaseEngine(ABC):
         margin = self._calc_margin(symbol, pos.size, pos.entry_price, pos.leverage)
         exit_margin = self._calc_margin(symbol, pos.size, exit_price, pos.leverage)
         pnl_pct = pnl / margin * 100 if margin > 1e-9 else 0.0
-        exit_comm = self.calc_commission(pos.size, exit_price, pos.direction, is_open=False)
+        exit_comm = self._execution_commission(pos.size, exit_price, pos.direction, is_open=False)
 
         self.capital += margin + pnl - exit_comm
 
@@ -2332,13 +2383,16 @@ class BaseEngine(ABC):
         # entry_price is the weighted cost after any scale-ins while its
         # entry_time stays on the first open, so pairing those two would
         # report a fill that never happened. Scale-ins stay in fills.jsonl.
+        # Keep date-only output for naive midnight bars. Other runs need
+        # full timestamps to match trades to the equity curve.
+        date_only = dates.tz is None and dates.equals(dates.normalize())
         trade_rows = []
         for t in self.trades:
             # Entry event
             entry_price = t.entry_price if t.open_price is None else t.open_price
             entry_qty = t.size if t.open_size is None else t.open_size
             trade_rows.append({
-                "timestamp": str(t.entry_time.date()) if hasattr(t.entry_time, "date") else str(t.entry_time),
+                "timestamp": t.entry_time.date().isoformat() if date_only else t.entry_time.isoformat(),
                 "code": t.symbol,
                 "side": "buy" if t.direction == 1 else "sell",
                 "price": entry_price,
@@ -2356,7 +2410,7 @@ class BaseEngine(ABC):
             except Exception:
                 hold_days = 0
             trade_rows.append({
-                "timestamp": str(t.exit_time.date()) if hasattr(t.exit_time, "date") else str(t.exit_time),
+                "timestamp": t.exit_time.date().isoformat() if date_only else t.exit_time.isoformat(),
                 "code": t.symbol,
                 "side": "sell" if t.direction == 1 else "buy",
                 "price": t.exit_price,

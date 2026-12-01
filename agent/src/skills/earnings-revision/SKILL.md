@@ -178,7 +178,7 @@ earnings_quality = {
 - Earnings season: Jan-Apr (annual and Q1), Jul-Aug (Q2), Oct-Nov (Q3); TSX reporting cadence mirrors the US
 - Many TSX-listed issuers report quarterly with 45-60 day filing deadlines; TSXV names may report semi-annually or with longer lags
 - Dual-listed (US + Canada): compare the analyst estimates attached to each line — a persistent gap against a stable CAD/USD rate is a coverage or liquidity artefact, not free arbitrage
-- Via yfinance: `yf.Ticker("SHOP.TO").financials`
+- Via yfinance: `yahoo_ticker("SHOP.TO").financials` (import from `src.data_gateway.skill_sources`)
 
 ### Key Differences
 

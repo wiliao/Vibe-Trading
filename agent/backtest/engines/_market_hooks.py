@@ -187,6 +187,18 @@ def _detect_market(code: str) -> str:
     )
 
 
+def matched_market(code: str) -> str | None:
+    """Return the market matched by a routing rule, or None for unknown symbols.
+
+    Non-raising sibling of :func:`_detect_market`: consumers that only need to
+    know whether a symbol carries a recognized US/CA/index shape (fallback
+    chains, currency contracts, config gates) call this and handle ``None``,
+    while anything that must route data keeps the fail-loud contract.
+    """
+    symbol = strip_local_prefix(code)
+    return next((market for pattern, market in _MARKET_PATTERNS if pattern.match(symbol)), None)
+
+
 def code_currency(code: str) -> str:
     """Return the supported settlement-currency contract for a symbol.
 

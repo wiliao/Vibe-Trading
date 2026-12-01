@@ -58,13 +58,13 @@ profile. `run_swarm` requires an LLM key.
 
 ```bash
 vibe-trading-mcp                   # stdio (default)
-vibe-trading-mcp --transport http  # Streamable HTTP (current MCP spec default) at http://127.0.0.1:8900/mcp
+vibe-trading-mcp --transport http  # Streamable HTTP (current MCP spec default) at http://127.0.0.1:9200/mcp
 vibe-trading-mcp --transport sse   # legacy SSE (deprecated) for older clients
 ```
 
 For HTTP clients (QwenPaw, and any client that negotiates by POSTing an
 `InitializeRequest`), use `--transport http` and point the client at the single
-`/mcp` endpoint — e.g. `http://127.0.0.1:8900/mcp`. Do **not** point an HTTP
+`/mcp` endpoint — e.g. `http://127.0.0.1:9200/mcp`. Do **not** point an HTTP
 client at `/sse`; that path belongs to the deprecated two-endpoint SSE transport
 and will return `405 Method Not Allowed` on `POST`. Override the bind address
 with `--host` / `--port`.
@@ -78,20 +78,6 @@ no results or fails. Set `VIBE_TRADING_SEARCH_BING_FALLBACK=0` to disable both.
 This chain returns an empty result only when its enabled sources finish without
 an unresolved error; an unavailable source produces an actionable error if no
 other source returns results.
-
-To try [Parallel's hosted search MCP](https://docs.parallel.ai/integrations/mcp/quickstart)
-inside `web_search`, set `VIBE_TRADING_SEARCH_PARALLEL=1`. This is off by default.
-When enabled, searches try IQS first if `ALIYUN_IQS_API_KEY` is set, then Parallel,
-then the existing ddgs and regional fallbacks. Parallel receives the search query;
-no account or API key is required. Anonymous searches use Fast mode at lower rate
-limits intended for personal agents and exploration. Initialisation and tool-call
-timeouts are 5 and 10 seconds respectively, with no retry; these are not an overall
-time limit. Errors, invalid responses, and empty results fall through to the
-existing sources. Results keep
-the same title, URL, snippet, and security-warning format; Parallel snippets are
-capped at 300 characters. Unset `VIBE_TRADING_SEARCH_PARALLEL` or set it to `0`
-to restore the existing search path. `VIBE_TRADING_SEARCH_BACKENDS` still controls
-only the ddgs engine list.
 
 `quantlib_call` attribution requires finite sector weights and returns, finite Carino return inputs, and a finite non-negative weight-sum tolerance. Invalid data is rejected explicitly rather than returned as an attribution result containing `NaN`. Missing returns for a zero-weight sector may still be inferred from the other side.
 
@@ -123,7 +109,7 @@ Browse on ClawHub: [clawhub.ai/skills/vibe-trading](https://clawhub.ai/skills/vi
 <details>
 <summary><b>OpenSpace — self-evolving skills</b></summary>
 
-All 89 finance skills are published on [open-space.cloud](https://open-space.cloud) and evolve autonomously through OpenSpace's self-evolution engine.
+All 92 finance skills are published on [open-space.cloud](https://open-space.cloud) and evolve autonomously through OpenSpace's self-evolution engine.
 
 To use with OpenSpace, add both MCP servers to your agent config:
 
@@ -145,7 +131,7 @@ To use with OpenSpace, add both MCP servers to your agent config:
 }
 ```
 
-OpenSpace will auto-discover all 89 skills, enabling auto-fix, auto-improve, and community sharing. Search for Vibe-Trading skills via `search_skills("finance backtest")` in any OpenSpace-connected agent.
+OpenSpace will auto-discover all 92 skills, enabling auto-fix, auto-improve, and community sharing. Search for Vibe-Trading skills via `search_skills("finance backtest")` in any OpenSpace-connected agent.
 
 </details>
 
@@ -272,3 +258,5 @@ tool names unique. Rename the server in agent config if you want a different pre
 | Surfaces | tools only (resources and prompts excluded in v1) |
 | Hot reload | not supported — restart the process to pick up config changes |
 | Swarm path | MCP tools are not available inside Swarm worker registries in v1 |
+
+`research_lab` shares the Web and CLI experiment service: frozen-input execution-cost scenarios, training-only parameter selection with sealed OOS/holdout execution, factor-history audits and deterministic task replay. Use `catalog` first; see [Research Lab](research-lab.md).

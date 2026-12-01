@@ -29,6 +29,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from backtest.loaders import eastmoney_client, sec_edgar_client, yahoo_client
+from src.data_gateway.reads import public_data_read
 from src.agent.tools import BaseTool
 
 logger = logging.getLogger(__name__)
@@ -115,6 +116,33 @@ _MARKET_BY_SUFFIX: Dict[str, str] = {
     "V": "ca",
 }
 
+# Quote types Yahoo lists under a plain US ticker (``QQQ``, ``SPY``, ``VFIAX``).
+# The data layer already treats a bare ticker as ``us_equity``; only the
+# resolver used to disagree, which is what #2084 reported.
+_US_LISTED_QUOTE_TYPES = frozenset({"EQUITY", "ETF", "MUTUALFUND"})
+
+# Yahoo exchange codes for US venues. Used only to keep a bare symbol that
+# belongs to a non-US venue on its native form; an empty exchange is treated as
+# US because Yahoo suffixes every non-US listing it lists.
+_US_YAHOO_EXCHANGES = frozenset(
+    {
+        "NMS",  # Nasdaq Global Select
+        "NGM",  # Nasdaq Global Market
+        "NCM",  # Nasdaq Capital Market
+        "NAS",  # Nasdaq (unspecified tier)
+        "NYQ",  # NYSE
+        "NYE",  # NYSE (older payload spelling)
+        "PCX",  # NYSE Arca (most ETFs)
+        "ASE",  # NYSE American
+        "BTS",  # Cboe BZX
+        "OQX",  # OTCQX
+        "OQB",  # OTCQB
+        "OBB",  # OTC Bulletin Board
+        "PNK",  # Pink Sheets
+        "OTC",  # OTC (unspecified tier)
+    }
+)
+
 # Hard caps so a broad query cannot bloat the envelope.
 _MAX_LIMIT = 25
 _DEFAULT_LIMIT = 10
@@ -158,9 +186,13 @@ class SymbolSearchTool(BaseTool):
                 "type": "string",
                 "description": (
                     "Free-text company name or ticker fragment to resolve, e.g. "
-                    "'apple', '贵州茅台', '茅台', 'AAPL', '00700'. Chinese and "
-                    "English both accepted."
+                    "'apple', 'shopify', 'AAPL', 'TD' — U.S. and Canadian listings only."
                 ),
+            },
+            "refresh": {
+                "type": "boolean",
+                "description": "Use the gateway-backed resolver instead of reusing a settled session identity; use for listing/issuer verification or additional metadata. Normal gateway cache/freshness policy still applies.",
+                "default": False,
             },
             "limit": {
                 "type": "integer",
@@ -174,7 +206,9 @@ class SymbolSearchTool(BaseTool):
         "required": ["query"],
     }
     repeatable = True
+    reuse_session_identity = True
 
+    @public_data_read()
     def execute(self, **kwargs: Any) -> str:
         """Fan out across providers and return a merged candidate envelope.
 
@@ -195,6 +229,11 @@ class SymbolSearchTool(BaseTool):
             return _error("'query' is required and must be a non-empty string")
 
         limit = _clamp_limit(kwargs.get("limit", _DEFAULT_LIMIT))
+        # .US is our venue suffix, not a Yahoo/Eastmoney search spelling.
+        # Keep the asserted identity in the result, and require an observed
+        # exact match after converting the provider query (never invent a hit).
+        explicit_us = query.upper() if re.fullmatch(r"[A-Z][A-Z0-9&.\-]{0,19}\.US", query, re.I) else None
+        provider_query = explicit_us[:-3].replace(".", "-") if explicit_us else query
 
         # Search providers match Yahoo-native spellings, so a U.S. ticker
         # query arrives here without the project's ``.US`` venue suffix; the
@@ -218,7 +257,10 @@ class SymbolSearchTool(BaseTool):
                 "data": {"query": query, "count": len(connector_hits[:limit]),
                          "candidates": connector_hits[:limit], "sources": sources},
             }, ensure_ascii=False)
-        em_hits, sources["eastmoney"] = _search_eastmoney(search_query)
+        # Eastmoney spells class shares with an underscore (``BRK_B``) while
+        # Yahoo and the project convention use a hyphen (``BRK-B``).
+        em_query = search_query.replace("-", "_") if explicit_us else search_query
+        em_hits, sources["eastmoney"] = _search_eastmoney(em_query)
         candidates.extend(em_hits)
 
         yh_hits, sources["yahoo"] = _search_yahoo(search_query)
@@ -255,6 +297,13 @@ class SymbolSearchTool(BaseTool):
                 c
                 for c in candidates
                 if _is_canadian_symbol(str(c.get("symbol") or ""))
+            ]
+
+        if explicit_us is not None:
+            spellings = {explicit_us, f"{provider_query}.US"}
+            candidates = [
+                {**candidate, "symbol": explicit_us} for candidate in candidates
+                if str(candidate.get("symbol") or "").upper() in spellings
             ]
 
         merged = _merge_candidates(candidates)
@@ -563,6 +612,8 @@ def _eastmoney_candidate(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     code = str(row.get("Code") or "").strip()
     if isinstance(quote_id, str) and "." in quote_id:
         market, _, qid_code = quote_id.partition(".")
+        if _EASTMONEY_SUFFIX_BY_MARKET.get(market) == "US" and code and code.upper() != qid_code.strip().upper():
+            return None
         code = code or qid_code.strip()
     else:
         market = str(row.get("MktNum") or "").strip()
@@ -597,6 +648,8 @@ def _format_symbol(code: str, suffix: str) -> Optional[str]:
     code = code.strip().upper()
     if not code:
         return None
+    if suffix == "US":
+        code = code.replace("_", "-")  # Eastmoney BRK_B and Yahoo BRK-B name one listing.
     return f"{code}.{suffix}"
 
 
@@ -690,7 +743,18 @@ def _from_yahoo_symbol(raw_symbol: str, quote: Dict[str, Any]) -> tuple[str, str
     quote_type = str(quote.get("quoteType") or "").strip().upper()
     if raw_symbol.startswith("^"):
         return raw_symbol, "index"
-    if quote_type == "EQUITY" and "." not in raw_symbol and "-" not in raw_symbol:
+    exchange = str(quote.get("exchange") or "").strip().upper()
+    if (
+        quote_type in _US_LISTED_QUOTE_TYPES
+        and "." not in raw_symbol
+        and (not exchange or exchange in _US_YAHOO_EXCHANGES)
+    ):
+        # ETFs and mutual funds are US listings just like equities: Yahoo
+        # carries them bare (``QQQ``, ``SPY``), and the fetch layer already
+        # routes a bare ticker as ``us_equity``. Leaving them on Yahoo's
+        # native symbol with market ``global`` split the two layers — the
+        # resolver locked ``QQQ`` while ``get_market_data`` demands
+        # ``QQQ.US``, so every ETF question ended degraded (#2084).
         return f"{upper}.US", "us"
     # Crypto, currency and off-venue listings: keep Yahoo's native symbol.
     # Currency (``XXXYYY=X``) is a removed market, so its spelling is left

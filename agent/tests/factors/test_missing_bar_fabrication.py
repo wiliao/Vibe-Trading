@@ -129,6 +129,9 @@ def _panel(
             array[_GAP, symbol] += step if mode == "up" else -step
         panel[name] = pd.DataFrame(array, index=index, columns=columns)
     panel["amount"] = panel["vwap"] * panel["volume"]
+    for offset, field in enumerate(("mkt_ret", "smb", "hml"), 1):
+        values = np.roll(panel["close"].pct_change(fill_method=None).to_numpy(), offset, axis=1)
+        panel[field] = pd.DataFrame(values, index=index, columns=columns)
     panel["sector"] = pd.DataFrame(np.tile(np.arange(_N) % 3, (_T, 1)), index=index, columns=columns)
     return panel
 

@@ -7,6 +7,10 @@ instead of silently comparing raw against adjusted series.
 
 from __future__ import annotations
 
+from src.tools.path_utils import FileRoots
+from src.config.accessor import get_env_config
+
+
 import pandas as pd
 import pytest
 
@@ -213,7 +217,7 @@ def test_fetch_data_map_warns_on_mixed_caliber_basket(
             "start_date": "2024-01-01",
             "end_date": "2024-01-03",
             "interval": "1D",
-        }
+        }, roots=FileRoots.from_config(get_env_config().api)
     )
 
     assert result.caliber_warning is not None
@@ -241,7 +245,7 @@ def test_fetch_data_map_silent_on_single_caliber(
             "start_date": "2024-01-01",
             "end_date": "2024-01-03",
             "interval": "1D",
-        }
+        }, roots=FileRoots.from_config(get_env_config().api)
     )
 
     assert result.caliber_warning is None

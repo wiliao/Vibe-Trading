@@ -29,18 +29,39 @@ _SOURCE_PATTERNS = [
 ]
 
 
+def data_market(code: str) -> str:
+    """Resolve the market of a data identity from its symbol shape.
+
+    Raises:
+        ValueError: No public market rule recognizes the symbol.
+    """
+    from backtest.engines._market_hooks import _detect_market, matched_market
+
+    clean = code.strip().upper()
+    if clean.startswith("LOCAL:"):
+        return _detect_market(clean)
+    market = matched_market(clean)
+    if market is not None:
+        return market
+    raise ValueError(f"Unsupported market identity: {code}. Use search_symbol to resolve a supported venue.")
+
+
 def detect_source(code: str) -> str:
-    """Infer the best loader source for a normalized symbol.
+    """Infer the best loader source only for a recognized data identity.
 
     Unmatched formats return ``"yahoo"`` — the universal public source for the
-    two surviving markets. Market validity is enforced separately by
-    ``backtest.engines._market_hooks._detect_market``, which fails loud on
-    anything that is not US/CA/index.
+    two surviving markets. Market validity is enforced by :func:`data_market`,
+    which fails loud on anything that is not US/CA/index.
     """
+    from backtest.loaders.registry import FALLBACK_CHAINS
+
+    clean = code.strip().upper()
+    market = data_market(clean)
     for pattern, source in _SOURCE_PATTERNS:
-        if pattern.match(code):
+        if pattern.match(clean):
             return source
-    return "yahoo"
+    chain = FALLBACK_CHAINS.get(market, [])
+    return chain[0] if chain else "yahoo"
 
 
 def get_loader(source: str):
@@ -113,6 +134,52 @@ def cap_rows(records: list, max_rows: int) -> list | dict[str, object]:
     }
 
 
+#: The one adjustment a caller may request; omitting it keeps each source's
+#: default caliber. The value is the provenance vocabulary itself
+#: (``registry.price_caliber``), so a request and a stamp never disagree.
+RAW_ADJUSTMENT = "raw"
+#: Calibers a raw request may be served: unadjusted prices, or a market that
+#: has no corporate actions to adjust for.
+_UNADJUSTED_CALIBERS = frozenset({"raw", "na"})
+
+
+def _check_adjustment(adjustment: str | None) -> None:
+    """Refuse an adjustment request the fetch path does not implement.
+
+    Args:
+        adjustment: ``None`` for each source's default caliber, or ``"raw"``.
+
+    Raises:
+        ValueError: Any other value.
+    """
+    if adjustment not in (None, RAW_ADJUSTMENT):
+        raise ValueError(f"adjustment must be omitted or {RAW_ADJUSTMENT!r}; got {adjustment!r}")
+
+
+def _raw_route(loader_cls: type, source: str, market: str, symbol: str) -> str | None:
+    """Say how a loader can serve unadjusted bars for one symbol.
+
+    Args:
+        loader_cls: The resolved loader class.
+        source: The source name that loader serves under.
+        market: The symbol's market.
+        symbol: The requested symbol.
+
+    Returns:
+        ``"request"`` when the loader declares the market in ``raw_markets``
+        and so honours ``fetch(..., adjustment="raw")``; ``"native"`` when its
+        default series is already unadjusted there (an index, a raw source);
+        ``None`` when it cannot serve raw bars and must be skipped.
+    """
+    from backtest.loaders.registry import price_caliber
+
+    if market in getattr(loader_cls, "raw_markets", ()):
+        return "request"
+    if price_caliber(source, market, symbol) in _UNADJUSTED_CALIBERS:
+        return "native"
+    return None
+
+
 def _json_safe(value: Any) -> Any:
     if hasattr(value, "isoformat"):
         return value.isoformat()
@@ -123,7 +190,7 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
-def fetch_market_data(
+def _fetch_market_data_direct(
     *,
     codes: list[str],
     start_date: str,
@@ -136,16 +203,24 @@ def fetch_market_data(
     max_fallback_attempts: int = 5,
     include_provenance: bool = False,
     as_frames: bool = False,
+    adjustment: str | None = None,
 ) -> dict[str, Any]:
     """Fetch normalized OHLCV data through the repository loader layer.
 
     ``as_frames`` retains the observed DataFrames for in-process analysis;
     row limits apply only to the JSON form.
 
+    ``adjustment="raw"`` asks for unadjusted bars. A loader that declares the
+    market in ``raw_markets`` is asked for them; a loader whose default series
+    is already unadjusted is used as is; any other loader is skipped with the
+    reason ``adjustment_unsupported`` so the chain moves on. A served frame
+    whose caliber is not unadjusted is dropped the same way, so a raw request
+    never returns adjusted prices. ``None`` keeps each source's default.
+
     When ``source="auto"`` (or any resolved source), if the chosen loader
     raises during :meth:`fetch` the call falls through to the next source in
     the market's :data:`backtest.loaders.registry.FALLBACK_CHAINS` (e.g. yahoo
-    → stooq → sina → yfinance). At most ``max_fallback_attempts`` retries
+    → stooq → yfinance). At most ``max_fallback_attempts`` retries
     are attempted before the symbol is recorded as ``_unresolved``.
 
     With ``include_provenance=True`` each symbol carries ``_provenance``
@@ -155,7 +230,6 @@ def fetch_market_data(
     units are source- and market-dependent (HKUDS/Vibe-Trading#1062), so
     consumers must read this field instead of assuming a unit.
     """
-    from backtest.engines._market_hooks import _detect_market
     from backtest.loaders.base import NoAvailableSourceError, resample_bars, source_interval
     from backtest.loaders.registry import (
         FALLBACK_CHAINS,
@@ -165,6 +239,8 @@ def fetch_market_data(
         price_caliber,
         refresh_source_order_overrides,
     )
+
+    _check_adjustment(adjustment)
 
     # Pick up MARKET_DATA_ORDER_* overrides that appeared after this module's
     # import (e.g. ~/.vibe-trading/.env loaded lazily, or a Settings PUT in
@@ -183,18 +259,12 @@ def fetch_market_data(
 
     groups: dict[tuple[str, str], list[str]] = {}
     for code in codes:
-        src = detect_source(code) if source == "auto" else source
         try:
-            market = _detect_market(code)
+            market = data_market(code)
         except ValueError as exc:
-            # A crypto pair (BTC-USD, …) or other removed-market symbol is not
-            # a fetchable US/CA listing. Record it as unresolved with the
-            # classifier's own message instead of aborting the whole call —
-            # sibling symbols in the same request still get their bars.
-            diagnostics[code] = [
-                {"source": src, "status": "fetch_failed", "error": str(exc)}
-            ]
+            diagnostics[code] = [{"source": "router", "reason": "unsupported_market", "detail": str(exc)}]
             continue
+        src = detect_source(code) if source == "auto" else source
         groups.setdefault((src, market), []).append(code)
 
     def _chain_for(src: str, market: str) -> list[str]:
@@ -214,9 +284,6 @@ def fetch_market_data(
         market_chain = FALLBACK_CHAINS.get(market, [])
         if src in market_chain:
             return market_chain
-        for chain in FALLBACK_CHAINS.values():
-            if src in chain:
-                return chain
         return [src]
 
     def _fetch_via_chain(
@@ -235,11 +302,10 @@ def fetch_market_data(
         # An env-configured order override (MARKET_DATA_ORDER_<MARKET>, set
         # via the Settings page) rewrites the attempt order for auto-detected
         # sources: the override list IS the attempt order, so a user who put
-        # stooq first actually starts there. Guards: explicit source
-        # requests stay src-first; the fallback_chain_provider test hook wins;
-        # local:/fmp keep their no-network entry point
-        # (explicit fmp must not silently return yahoo on Stable 403 — issue #1270).
-        # Sources in _NO_NETWORK_FALLBACK_SOURCES never walk the chain.
+        # stooq first actually starts there. Guards: explicit source requests
+        # stay src-first and the fallback_chain_provider test hook wins.
+        # Sources in _NO_NETWORK_FALLBACK_SOURCES never walk the chain. For
+        # example, an explicit FMP request cannot return Yahoo data on a 403 (#1270).
         if src in _NO_NETWORK_FALLBACK_SOURCES:
             candidates = [src]
             override = None
@@ -289,11 +355,28 @@ def fetch_market_data(
             if serving_source in attempted_providers:
                 continue
             attempted_providers.add(serving_source)
+            attempt_symbols = remaining
+            fetch_options: dict[str, str] = {}
+            if adjustment is not None:
+                routes = {symbol: _raw_route(loader_cls, serving_source, market, symbol) for symbol in remaining}
+                record([symbol for symbol, route in routes.items() if route is None],
+                       serving_source, "adjustment_unsupported")
+                attempt_symbols = [symbol for symbol in remaining if routes[symbol] is not None]
+                if not attempt_symbols:
+                    continue
+                if "request" in routes.values():
+                    fetch_options["adjustment"] = adjustment
             try:
                 loader = loader_cls()
                 # Weekly and monthly bars are built from daily ones (#1479).
-                fetched = loader.fetch(
-                    remaining, start_date, end_date, interval=source_interval(interval)
+                from src.data_gateway.reads import managed_reader
+
+                fetch = loader.fetch
+                if not getattr(fetch, "gateway_public_read", False):
+                    fetch = managed_reader(fetch)
+                fetched = fetch(
+                    attempt_symbols, start_date, end_date,
+                    interval=source_interval(interval), **fetch_options,
                 )
                 partial = {
                     code: resample_bars(frame, interval) if hasattr(frame, "groupby") else frame
@@ -303,16 +386,29 @@ def fetch_market_data(
                 partial = {code: frame for code, frame in partial.items()
                            if frame is not None and not getattr(frame, "empty", False)}
             except Exception as exc:  # noqa: BLE001 — contained per-symbol fallback
-                record(remaining, serving_source, "fetch_failed")
+                record(attempt_symbols, serving_source, "fetch_failed")
                 logger.error(
                     "market-data loader %r failed for %s; trying next source in chain: %s",
-                    attempt_src, remaining, exc,
+                    attempt_src, attempt_symbols, exc,
                 )
                 continue
+            rejected: list[str] = []
+            if adjustment is not None:
+                # The request is checked against what was served, not what the
+                # loader declared: a frame stamped adjusted never passes as raw.
+                rejected = [
+                    symbol for symbol, frame in partial.items()
+                    if frame_caliber(frame, serving_source, market, symbol) not in _UNADJUSTED_CALIBERS
+                ]
+                for symbol in rejected:
+                    partial.pop(symbol)
+                record(rejected, serving_source, "adjustment_unsupported")
+            for symbol in attempt_symbols:
+                if symbol not in partial and symbol not in rejected:
+                    failure = getattr(loader, "fetch_errors", {}).get(symbol, "no_data")
+                    record([symbol], serving_source, failure)
             if not partial:
-                record(remaining, serving_source, "no_data")
                 continue
-            record([symbol for symbol in remaining if symbol not in partial], serving_source, "no_data")
             # The resolver can substitute an unavailable optional loader before
             # fetch runs. Attribute every returned symbol to its actual provider.
             serving_source = getattr(loader_cls, "name", None) or attempt_src
@@ -377,6 +473,21 @@ def fetch_market_data(
             quote_currency = frame_attrs.get("quote_currency")
             if isinstance(quote_currency, str) and quote_currency:
                 entry["quote_currency"] = quote_currency
+                entry["quote_currency_basis"] = "source_metadata"
+            elif market.endswith("_equity"):
+                # Settlement currency is not a crypto quote asset (USDT != USD).
+                # Only equity market contracts fill an absent source declaration.
+                from backtest.engines._market_hooks import code_currency, matched_market
+
+                clean = symbol.strip().upper()
+                if not clean.startswith("LOCAL:") and matched_market(clean) is not None:
+                    currency = code_currency(clean)
+                    if not currency.startswith("UNKNOWN"):
+                        entry["quote_currency"] = currency
+                        entry["quote_currency_basis"] = "instrument_market_contract"
+            for field in ("timezone", "timestamp_basis"):
+                if isinstance(frame_attrs.get(field), str) and frame_attrs[field]:
+                    entry[field] = frame_attrs[field]
             if extra_provenance:
                 entry.update(extra_provenance)
             provenance[symbol] = entry
@@ -416,10 +527,10 @@ def fetch_market_data(
                 continue
             src = detect_source(code) if source == "auto" else source
             if src in _NO_NETWORK_FALLBACK_SOURCES:
-                # Explicit local/fmp requests must not silently
+                # Explicit requests for these sources must not silently
                 # fall through to a network loader (registry contract).
                 continue
-            market = _detect_market(code)
+            market = data_market(code)
             if sibling in results:
                 # The sibling was already requested and resolved in this run —
                 # alias its bars under the requested code (no extra fetch).
@@ -470,16 +581,92 @@ def fetch_market_data(
     if include_provenance and provenance:
         results["_provenance"] = provenance
     if unresolved:
+        recovery = (
+            "Use search_symbol to confirm the symbol and venue; check supported history/interval. source_unavailable means "
+            "the source needs configuration or an optional dependency; fetch_failed means "
+            "the request failed; network_failure means a transport error; no_data means that source returned no bars for this range. "
+            "For recent intraday bars, narrow the date range or request daily bars."
+        )
+        if adjustment is not None:
+            recovery += (
+                f" adjustment_unsupported means that source cannot serve adjustment={adjustment!r} bars "
+                "and was skipped rather than return adjusted ones."
+            )
         results["_diagnostics"] = {
-            code: {"attempts": diagnostics.get(code, []), "recovery": (
-                "Use search_symbol to confirm the symbol and venue; check supported history/interval. source_unavailable means "
-                "the source needs configuration or an optional dependency; fetch_failed means "
-                "the request failed; no_data means that source returned no bars for this range. "
-                "For recent intraday bars, narrow the date range or request daily bars."
-            )} for code in unresolved
+            code: {"attempts": diagnostics.get(code, []), "recovery": recovery} for code in unresolved
         }
 
     return results
+
+
+def fetch_market_data(
+    *, codes: list[str], start_date: str, end_date: str, source: str = "auto",
+    interval: str = "1D", max_rows: int = DEFAULT_MAX_ROWS,
+    loader_resolver: Callable[[str], type] = get_loader,
+    fallback_chain_provider: Callable[[str], list[str]] | None = None,
+    max_fallback_attempts: int = 5, include_provenance: bool = False,
+    as_frames: bool = False, adjustment: str | None = None,
+) -> dict[str, Any]:
+    """Read public snapshots through the same gateway used by pages and streams.
+
+    Full analysis frames and explicit resolver integrations retain the loader
+    contract; registered loaders still acquire through the gateway source pool.
+    Gateway source workers call the raw normalizer inline, avoiding recursion.
+
+    Args:
+        codes: Requested symbols.
+        start_date: Inclusive ``YYYY-MM-DD`` start.
+        end_date: Inclusive ``YYYY-MM-DD`` end.
+        source: Loader name, or ``"auto"`` to route by symbol with fallback.
+        interval: Bar size.
+        max_rows: Per-symbol JSON row cap (0 = all rows).
+        loader_resolver: Source name -> loader class.
+        fallback_chain_provider: Test hook replacing the market chain.
+        max_fallback_attempts: Attempt budget per group.
+        include_provenance: Attach the per-symbol ``_provenance`` block.
+        as_frames: Return DataFrames instead of JSON rows.
+        adjustment: ``None`` for each source's default caliber, ``"raw"`` for
+            unadjusted bars only (see :func:`_fetch_market_data_direct`).
+
+    Returns:
+        Per-symbol bars plus ``_provenance`` / ``_unresolved`` /
+        ``_diagnostics`` metadata.
+
+    Raises:
+        ValueError: ``adjustment`` is neither ``None`` nor ``"raw"``.
+    """
+    from src.data_gateway import get_gateway
+    from src.data_gateway.reads import owned_source
+
+    _check_adjustment(adjustment)
+    params = dict(codes=codes, start_date=start_date, end_date=end_date,
+                  source=source, interval=interval, max_rows=max_rows)
+    if adjustment is not None:
+        # Added only when requested, so a default request keeps its gateway
+        # cache identity and a raw one is keyed apart from it.
+        params["adjustment"] = adjustment
+    default_resolver = loader_resolver is get_loader or getattr(loader_resolver, "gateway_default_resolver", False)
+    if (owned_source.get() or as_frames or max_rows == 0 or not default_resolver
+            or fallback_chain_provider is not None or max_fallback_attempts != 5):
+        return _fetch_market_data_direct(
+            **params, loader_resolver=loader_resolver,
+            fallback_chain_provider=fallback_chain_provider,
+            max_fallback_attempts=max_fallback_attempts,
+            include_provenance=include_provenance, as_frames=as_frames,
+        )
+    response = get_gateway().bars(**params, include_provenance=True)
+    payload = response.get("data")
+    if not isinstance(payload, dict):
+        payload = {"_unresolved": list(codes), "_diagnostics": {
+            code: [{"source": "gateway", "reason": "gateway_unavailable",
+                    "detail": response.get("error", "Data unavailable")}]
+            for code in codes
+        }}
+    if not include_provenance:
+        payload.pop("_provenance", None)
+    # Keep the observed reader schema: gateway status never masquerades as a
+    # symbol or as a measured market value in the grounding ledger.
+    return payload
 
 
 def fetch_market_data_json(**kwargs: Any) -> str:
@@ -491,19 +678,30 @@ def fetch_market_data_json(**kwargs: Any) -> str:
     told the model to change the request. ``_unresolved`` and ``_provenance``
     stay, so grounding still records each symbol as unavailable. The dict API
     (``fetch_market_data``) is unchanged for in-process callers.
+
+    Args:
+        **kwargs: :func:`fetch_market_data` arguments. A refused
+            ``adjustment="raw"`` request is named in the error text.
+
+    Returns:
+        The payload as strict JSON text.
+
+    Raises:
+        ValueError: An unsupported ``adjustment``.
     """
     payload = fetch_market_data(**kwargs)
     unresolved = payload.get("_unresolved") or []
     if unresolved and not any(not str(key).startswith("_") for key in payload):
-        payload = {
-            "status": "error",
-            "error_code": "no_market_data",
-            "error": (
-                f"No data returned for any requested symbol: {', '.join(map(str, unresolved))} "
-                f"({kwargs.get('start_date')}..{kwargs.get('end_date')}, "
-                f"source={kwargs.get('source', 'auto')}). Check the symbol suffix and the date "
-                "range or try another source. Read _diagnostics for attempted sources and recovery steps."
-            ),
-            **payload,
-        }
+        error = (
+            f"No data returned for any requested symbol: {', '.join(map(str, unresolved))} "
+            f"({kwargs.get('start_date')}..{kwargs.get('end_date')}, "
+            f"source={kwargs.get('source', 'auto')}). Check the symbol suffix and the date "
+            "range or try another source. Read _diagnostics for attempted sources and recovery steps."
+        )
+        if kwargs.get("adjustment") is not None:
+            error += (
+                f" adjustment={kwargs['adjustment']!r} was requested: a source that cannot serve "
+                "unadjusted bars refuses (adjustment_unsupported) instead of returning adjusted ones."
+            )
+        payload = {"status": "error", "error_code": "no_market_data", "error": error, **payload}
     return json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)

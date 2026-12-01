@@ -8,8 +8,8 @@ from datetime import date
 
 from typing import Any
 
-from src.agent.tools import BaseTool
-from src.market_data import DEFAULT_MAX_ROWS, fetch_market_data_json
+from src.agent.tools import BaseTool, FileBoundTool
+from src.market_data import DEFAULT_MAX_ROWS, RAW_ADJUSTMENT, fetch_market_data_json
 from backtest.engines._market_hooks import _detect_market
 from backtest.loaders.registry import VALID_SOURCES
 from backtest.runner import _VALID_INTERVALS
@@ -76,14 +76,18 @@ def _valid_iso_date(value: str) -> bool:
     return True
 
 
-class MarketDataTool(BaseTool):
+class MarketDataTool(FileBoundTool, BaseTool):
     """Fetch normalized OHLCV data through repository loaders."""
 
     name = "get_market_data"
+    use_user_date_window = True
     description = (
-        "Fetch normalized OHLCV market data through the repository loader layer. "
-        "Use this for US or Canadian stock, ETF and index price bars before writing "
-        "raw yfinance scripts. Volume units are source-dependent (surviving US/Canada "
+        "Fetch normalized OHLCV market data through the unified data gateway. "
+        "Use this for US or Canadian stock, ETF and index price bars rather than "
+        "direct yfinance scripts; compute on the returned artifacts. "
+        "With a task workspace, the returned bars are also exported to CSV using Python by default, "
+        "with currencies/source metadata and a checked row count/checksum; no export script is needed. "
+        "Volume units are source-dependent (surviving US/Canada "
         "sources report single shares); read the per-symbol _provenance.volume_unit "
         "field ('shares' / null=undeclared) before interpreting or comparing volume "
         "values. Price caliber is source-dependent too (some sources adjust for "
@@ -94,6 +98,11 @@ class MarketDataTool(BaseTool):
     parameters = {
         "type": "object",
         "properties": {
+            "run_dir": {"type": "string", "description": "Workspace for a saved full JSON result usable by quantlib_call; injected by agent sessions."},
+            "export_csv": {
+                "type": "boolean", "default": True,
+                "description": "Default true when run_dir is available. Save a ready-to-use CSV from the same returned rows, with symbol, OHLCV, currency, source, adjustment and sampling flags. No extra fetch. Returns path, columns, rows and checksum. Sampling cap still applies; use max_rows=0 for all rows in a bounded window.",
+            },
             "codes": {
                 "type": "array",
                 "items": {"type": "string"},
@@ -104,11 +113,15 @@ class MarketDataTool(BaseTool):
             },
             "start_date": {
                 "type": "string",
-                "description": "Start date in YYYY-MM-DD format.",
+                "description": "Requested analysis start in YYYY-MM-DD. Explicit user ranges are enforced by the runtime; put necessary calculation history in warmup_start_date instead of padding this date.",
             },
             "end_date": {
                 "type": "string",
                 "description": "End date in YYYY-MM-DD format.",
+            },
+            "warmup_start_date": {
+                "type": "string",
+                "description": "Optional earlier YYYY-MM-DD for indicator/rolling-return warmup. Acquires and returns the prefix through end_date without changing the analysis start_date. Omit for close snapshots or CSV exports without lookback calculations. Existing sampling cap still applies.",
             },
             "source": {
                 "type": "string",
@@ -130,9 +143,14 @@ class MarketDataTool(BaseTool):
                 ),
                 "default": "1D",
             },
+            "adjustment": {
+                "type": "string",
+                "enum": [RAW_ADJUSTMENT],
+                "description": "Omit for each source's default price caliber; 'raw' returns only unadjusted (不复权) bars from sources that can serve them, else an error.",
+            },
             "max_rows": {
                 "type": "integer",
-                "description": "Per-symbol row cap. Use 0 only when the full series is required.",
+                "description": "Per-symbol output sampling cap, including saved JSON. For a bounded day of minute bars needed for calculations use 0 on the FIRST call; a small cap saves only sampled rows. Large downloads use history_data.",
                 "default": DEFAULT_MAX_ROWS,
             },
         },
@@ -145,7 +163,8 @@ class MarketDataTool(BaseTool):
 
         Args:
             **kwargs: ``codes``, ``start_date``, ``end_date``, optional
-                ``source``, ``interval``, ``max_rows``, and (internal,
+                ``source``, ``interval``, ``max_rows``, ``adjustment``
+                (``"raw"`` for unadjusted bars only), and (internal,
                 MCP-only) ``loader_resolver`` — the resolver the MCP server
                 injects so its own loader-hook contract is preserved.
 
@@ -174,6 +193,13 @@ class MarketDataTool(BaseTool):
             return _error(
                 f"start_date ({start_date}) must not be after end_date ({end_date})"
             )
+
+        warmup_start = kwargs.get("warmup_start_date")
+        if warmup_start is not None:
+            if not isinstance(warmup_start, str) or not _valid_iso_date(warmup_start):
+                return _error("warmup_start_date must be a YYYY-MM-DD date")
+            if warmup_start >= start_date:
+                return _error("warmup_start_date must precede the analysis start_date")
 
         source = kwargs.get("source", "auto")
         if source not in _SOURCE_ENUM:
@@ -215,16 +241,60 @@ class MarketDataTool(BaseTool):
             # behavior here so both surfaces agree.
             max_rows = DEFAULT_MAX_ROWS
 
+        adjustment = kwargs.get("adjustment")
+        if adjustment is not None and adjustment != RAW_ADJUSTMENT:
+            return _error(f"adjustment must be omitted or {RAW_ADJUSTMENT!r}; got {adjustment!r}")
+
+        export_csv = kwargs.get("export_csv", True)
+        if not isinstance(export_csv, bool):
+            return _error("export_csv must be a boolean")
+        if export_csv and not kwargs.get("run_dir") and "export_csv" not in kwargs:
+            export_csv = False  # Direct legacy callers without an artifact workspace.
+        if export_csv:
+            from src.tools.path_utils import safe_run_dir
+
+            if not kwargs.get("run_dir"):
+                return _error("export_csv requires an authorized run_dir workspace")
+            try:
+                safe_run_dir(str(kwargs["run_dir"]), roots=self.roots)
+            except ValueError as exc:
+                return _error(str(exc))
+
         fetch_kwargs: dict[str, Any] = {
             "codes": codes,
-            "start_date": start_date,
+            "start_date": warmup_start or start_date,
             "end_date": end_date,
             "source": source,
             "interval": normalized_interval,
             "max_rows": max_rows,
             "include_provenance": True,
         }
+        if adjustment is not None:
+            fetch_kwargs["adjustment"] = adjustment
         loader_resolver = kwargs.get("loader_resolver")
         if loader_resolver is not None:
             fetch_kwargs["loader_resolver"] = loader_resolver
-        return fetch_market_data_json(**fetch_kwargs)
+        from src.product.result_artifacts import persist_calculation_result
+        from src.data_gateway.bar_summary import summarize_bars
+
+        payload = json.loads(fetch_market_data_json(**fetch_kwargs))
+        if warmup_start or isinstance(kwargs.get("_user_date_window"), dict):
+            payload["_request_window"] = {
+                "analysis_start": start_date, "analysis_end": end_date,
+                "acquisition_start": warmup_start or start_date, "acquisition_end": end_date,
+                "warmup_start_date": warmup_start,
+            }
+            if isinstance(kwargs.get("_user_date_window"), dict):
+                payload["_request_window"]["normalization"] = kwargs["_user_date_window"]
+        summary = summarize_bars(payload, normalized_interval)
+        if summary:
+            payload["_summary"] = summary
+            payload["_data_layout"] = {
+                "symbol_values": "list of bar objects; sampled values are {rows, returned, truncated, data: [bar objects]}",
+                "metadata_keys": "underscore-prefixed; _provenance is keyed by symbol",
+                "bar_fields": ["trade_date", "open", "high", "low", "close", "volume"],
+            }
+        return persist_calculation_result(
+            json.dumps(payload, ensure_ascii=False), kwargs.get("run_dir"), export_csv=export_csv,
+            roots=self.roots,
+        )

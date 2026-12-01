@@ -46,7 +46,7 @@ __alpha_meta__ = {
     'universe': ['equity_us'],
     'frequency': ['1D'],
     'decay_horizon': 5,
-    'min_warmup_bars': 21,
+    'min_warmup_bars': 20,
     'notes': '',
 }
 

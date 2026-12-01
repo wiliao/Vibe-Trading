@@ -197,6 +197,24 @@ DELETIONS: list[tuple[str, str, str, str]] = [
     ("schema/tool_contracts/paper_trade_step-v1.2.json", "file", "14", "excluded paper-trading tool contract"),
     ("frontend/src/lib/shannon.ts", "file", "14", "Gildata-dependent portfolio diagnostic"),
     ("frontend/src/lib/__tests__/shannon.test.ts", "file", "14", "Gildata-dependent portfolio diagnostic test"),
+    # --- Phase 15: upstream-sync modules/tests for removed markets -------------
+    ("agent/src/data_gateway/history_source.py", "file", "15", "BaoStock A-share minute-chunk history reader"),
+    ("agent/tests/test_history_source.py", "file", "15", "BaoStock history-source test"),
+    ("agent/tests/test_alpha_bench_nifty100.py", "file", "15", "India Nifty-100 benchmark test"),
+    ("agent/tests/test_nifty100_api_cli.py", "file", "15", "India Nifty-100 API/CLI test"),
+    ("agent/tests/test_nifty100_sector_vwap.py", "file", "15", "India Nifty-100 sector VWAP test"),
+    ("agent/tests/test_gateway_japan_routing.py", "file", "15", "Japan market routing test"),
+    ("agent/tests/test_europe_market_routing.py", "file", "15", "Europe market routing test"),
+    # Cross-connector SDK registry test: imports the pruned longbridge loader
+    # plus okx/binance/mt5/dhan/shoonya/etoro connectors, so it cannot import on
+    # this branch (already broken before the sync). The surviving US/CA brokers
+    # keep their own focused connector tests.
+    ("agent/tests/test_sdk_connectors.py", "file", "15", "Multi-region SDK connector registry test"),
+    # --- Phase 16: upstream-sync tests that only exercise removed markets ------
+    # Both were added by the sync and are wholly about A-share / multi-market
+    # machinery this branch does not carry, so there is nothing to convert.
+    ("agent/tests/factors/test_reconciled_contracts.py", "file", "16", "gtja191 A-share factor window/contract test"),
+    ("agent/tests/test_equity_execution_band.py", "file", "16", "Korea/Taiwan/Vietnam intraday price-band + cash-equity guard test"),
 ]
 
 

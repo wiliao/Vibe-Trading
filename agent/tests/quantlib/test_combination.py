@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from src.tools.path_utils import FileRoots
+from src.config.accessor import get_env_config
+
+
 import json
 
 import numpy as np
@@ -120,6 +124,23 @@ def test_static_weights_are_normalised_and_must_cover_every_factor():
         combine_factors({"a": first, "b": second}, method="explicit", weights={"a": 0.0, "b": 0.0})
 
 
+def test_weights_source_names_the_kind_of_weights_supplied():
+    first, second = sample(rows=6)
+    mapping = combine_factors(
+        {"a": first, "b": second}, method="explicit", weights={"a": 3.0, "b": 1.0}
+    )
+    table = combine_factors(
+        {"a": first, "b": second},
+        method="explicit",
+        weights=pd.DataFrame({"a": [3.0], "b": [1.0]}, index=first.index[:1]),
+    )
+    equal = combine_factors({"a": first, "b": second}, method="equal")
+
+    assert mapping.diagnostics["weights_source"] == "caller_mapping"
+    assert table.diagnostics["weights_source"] == "caller_table"
+    assert equal.diagnostics["weights_source"] == "equal"
+
+
 @pytest.mark.parametrize("weight_kind", ["mapping", "table"])
 def test_large_finite_explicit_weights_are_normalised_without_overflow(weight_kind):
     first, second = sample(rows=5)
@@ -162,6 +183,33 @@ def test_a_weight_table_may_cover_only_rebalance_dates():
     assert result.weights["b"].iloc[4] == pytest.approx(1.0)
 
 
+def test_a_missing_weight_in_a_later_row_is_not_refilled_from_an_earlier_row():
+    first, second = sample(rows=6)
+    weights = pd.DataFrame(
+        {"a": [0.5, 1.0], "b": [0.5, np.nan]}, index=[first.index[0], first.index[3]]
+    )
+    result = combine_factors({"a": first, "b": second}, method="explicit", weights=weights)
+    later = result.weights.iloc[3:]
+    assert later["a"].tolist() == pytest.approx([1.0, 1.0, 1.0])
+    assert later["b"].isna().all()
+    assert result.weights["b"].iloc[2] == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("empty", [np.nan, 0.0])
+def test_an_explicit_empty_rebalance_stops_carrying_previous_weights(empty):
+    first, second = sample(rows=8)
+    weights = pd.DataFrame(
+        {"a": [0.5, empty, 1.0], "b": [0.5, empty, np.nan]},
+        index=[first.index[0], first.index[3], first.index[6]],
+    )
+    result = combine_factors({"a": first, "b": second}, method="explicit", weights=weights)
+    assert result.weights.iloc[2].tolist() == pytest.approx([0.5, 0.5])
+    assert result.weights.iloc[3:6].isna().all().all()
+    assert result.composite.iloc[3:6].isna().all().all()
+    assert result.weights["a"].iloc[6:].tolist() == [1.0, 1.0]
+    assert result.weights["b"].iloc[6:].isna().all()
+
+
 def test_weights_are_rejected_outside_explicit_mode():
     first, second = sample(rows=5)
     with pytest.raises(ValueError, match="only accepted with method='explicit'"):
@@ -194,7 +242,7 @@ def test_rebalance_holds_weights_between_estimates():
 
 def test_combination_is_allowlisted_and_dispatchable():
     assert ALLOWED_MODULES["combination"] == "src.quantlib.combination"
-    tool = QuantlibCallTool()
+    tool = QuantlibCallTool(roots=FileRoots.from_config(get_env_config().api))
     listed = json.loads(tool.execute(action="list", module="combination"))
     names = {entry["name"] for entry in listed["functions"]}
     assert "combine_factors" in names

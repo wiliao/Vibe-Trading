@@ -30,7 +30,7 @@ _load_skill = getattr(mcp_server.load_skill, "fn", None) or getattr(
 def test_mcp_load_skill_stays_within_tool_result_limit():
     """An oversized skill must be capped and pageable through MCP too, not
     returned whole."""
-    from src.agent.skills import SkillsLoader
+    from src.product.resources.skills import SkillsLoader
 
     full = SkillsLoader().get_content(_OVERSIZED_SKILL)
     assert len(full) > TOOL_RESULT_LIMIT, "fixture skill is no longer oversized"
@@ -48,7 +48,7 @@ def test_mcp_load_skill_short_skill_still_whole_and_uncorrupted():
     """A skill under the cap must still return complete, byte-identical
     content — the registry envelope adds paging metadata (mode, offset,
     next_offset, complete) even for a whole document, but must not alter it."""
-    from src.agent.skills import SkillsLoader
+    from src.product.resources.skills import SkillsLoader
 
     raw = _load_skill(name="candlestick")
     payload = json.loads(raw)

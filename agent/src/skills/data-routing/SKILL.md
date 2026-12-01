@@ -1,16 +1,86 @@
 ---
 name: data-routing
 category: data-source
-description: The single ROUTER for every data need. Load this skill BEFORE any backtest, data-fetch, or research task to pick the best available source/tool, honour auth (env) requirements, and avoid ban-risk providers.
+description: Choose a gateway-backed data tool when the required coverage, authentication or routing is unknown. The runtime gateway owns source routing, bounded acquisition and caching; preserve credentials and source provenance. Reuse supplied data and known tool contracts; loading this router is not a prerequisite for every research task.
 ---
 # Data Routing (Router)
 
-This is the one router. It maps (a) every registered backtest data **source** to its
-markets / auth / skill, and (b) every research **data need** to the concrete **tool**
-that serves it, its market, and the env key it requires. The supported universe is
-**US and Canadian equities plus indices**; source names below are a strict subset of
+The runtime data gateway owns acquisition, source health, queues and cache.
+This skill maps a research need to the existing gateway-backed tool; the model
+must not recreate a separate provider-selection or retry loop. The supported
+universe is **US and Canadian equities plus indices**; the registered backtest
+data **source** names listed below are a strict subset of
 `backtest.loaders.registry.VALID_SOURCES` (enforced by
 `tests/test_data_routing_sources_subset.py`).
+
+Use `get_market_data`, `get_options_chain`, and the research tools below first.
+`get_market_data` with a task workspace exports the same returned rows to CSV
+in Python by default (`export_csv=false` disables the sidecar) with source/currency/adjustment metadata and sampling flags. Its
+`_csv_file` receipt provides the path, columns, row count and checksum. Sampling
+still applies; this is a task artifact, not another acquisition or a full-history
+download. `_data_layout` describes the saved JSON structure for custom calculations.
+For Python bars use `src.market_data.fetch_market_data`; for additional vendor
+fields use `src.data_gateway.skill_sources` or a `managed_reader` that creates,
+reads and materializes its SDK result inside the bounded callback. Do not return
+lazy SDK properties, iterators or network clients for later unbounded reads.
+Credential-scoped data uses uncached acquisition and keeps existing authorization.
+Large history requests use `history_data`; do not download whole years into an
+unbounded script cache. These adapters share the existing resource limits.
+
+## Generated Python and external MCP
+
+For supported data, acquire it with the available gateway-backed tool in the
+agent process and calculate from the returned artifact path. Do not refetch the
+same observations inside `bash` or `background_run`. A saved artifact is a
+returned file, not a path to guess. This keeps repeated requests in the host's
+shared cache and acquisition pool.
+
+For an additional vendor field that the existing tools do not expose:
+
+```python
+from src.data_gateway.skill_sources import yahoo_ticker
+
+# This adapter materializes the field inside bounded acquisition.
+profile = yahoo_ticker("AAPL").info
+print(profile)
+```
+
+For other SDKs, place client creation, the read, full result materialization and
+client cleanup inside a `managed_reader` function. Use `managed_async_reader`
+only for a self-contained async collector that also closes its clients. These
+are process-local limits: launching many Python children creates independent
+gateways. Do not use per-symbol subprocesses or add polling/retry/cache loops to
+get around the host's limits. Use `history_data` for large persisted downloads
+when it is available in the current tool catalog.
+
+For public-data MCP calls, first select a gateway-backed equivalent with the
+same market, instrument, interval and price basis. A busy response, timeout or
+cooldown is a recovery condition, not missing coverage: follow the returned
+recovery instructions, and do not switch to raw Python or another MCP provider
+to evade it. If a capability truly is not covered, or the user explicitly needs
+a particular provider, keep using the existing authorized MCP tool and disclose
+its source and the gateway-coverage gap. This policy does not intercept remote
+server network activity; do not claim external MCP reads share the local cache.
+Account reads and mutations retain their own authorization and order gates.
+
+## Acquisition planning
+
+Resolve bare or ambiguous stock names once before dependent reads, including
+options. Batch canonical symbols with the same exact requested dates and
+interval. For `get_market_data`, keep `start_date`/`end_date` as the analysis
+window. When calculation history is needed, set `warmup_start_date` explicitly
+before `start_date`; the result's `_request_window` distinguishes analysis and
+acquisition dates, and returned rows/CSV include the prefix. The agent runtime
+clips accidental overlapping date padding for a single literal ISO date range
+and canonical instruments named in the current user request. Multiple windows,
+disjoint comparisons and indicator/backtest internal warmup remain separate.
+Reuse the options response's underlying price when sufficient. For a
+bounded full-day minute calculation, request `max_rows=0` on the first call;
+a sampled result's artifact also contains sampled rows. Inspect an existing
+artifact before fetching again, and combine inspection, calculation and CSV
+writing in one Python execution where possible. Preserve `quote_currency_basis`:
+`source_metadata` is declared upstream; `instrument_market_contract` is the
+project's instrument currency rule, not a vendor declaration.
 
 ## Source Overview
 
@@ -102,6 +172,10 @@ is last everywhere and, like an explicit `fmp`, never silently degrades to a
 network source — an unavailable `local` is a Data Bridge config problem the user
 must see.
 
+Keep `source="auto"` unless the user requests an explicit source: the gateway reads
+these chains together with observed local network health, and this list is never a
+license to retry a source the gateway has already cooled down.
+
 ## Symbol Format Reference
 
 | Market | Format | Examples |
@@ -130,19 +204,28 @@ suffix; indices keep Yahoo's leading `^`.
 
 ## Data Verification Discipline
 
-When a number will drive a conclusion (valuation, screening, report), do not trust a
-single source. Cross-check it:
+Reuse supplied or inherited evidence with its source, date, units and limitations.
+A task restricted to a specified source or snapshot does not authorize another
+retrieval. State that independent source verification was not performed; a sourced
+observation is not an estimate merely because it has one source.
 
-- **Verify material figures across ≥2 independent sources** before citing them.
-  Prioritize original disclosures (company annual/quarterly reports, exchange filings)
-  over third-party aggregators.
-- **Flag any deviation >1%** between sources as a ⚠️ caliber mismatch — usually a
-  definition difference (GAAP vs Non-GAAP, consolidated vs parent-only, currency,
-  TTM vs annual). Do not silently pick one; state both and which you adopt.
-- **Use the `financial_rigor` tool's `cross_validate` command** to do this exactly:
-  pass `{source: value, ...}` and it returns the median consensus + per-source
-  deviation + an `all_consistent` flag at a configurable tolerance (default 2%).
-- **Mark unverified numbers** as "single-source" or "estimate" — never present an
+- Cross-check a material figure when the task requires independent verification
+  or a concrete discrepancy affects the conclusion and another source is allowed.
+  Prefer original disclosures over aggregators. Re-reading or copying the same
+  source is not independent corroboration.
+- Compare definitions before values: period, currency, consolidated versus parent,
+  and reported versus adjusted figures. Preserve unresolved differences and state
+  which basis the analysis uses; do not silently pick one.
+- For an authorized numerical cross-check, the `financial_rigor` tool's
+  `cross_validate` command accepts `{source: value, ...}` and a configurable tolerance (default 2%). Report
+  that actual tolerance and the deviations; agreement alone does not prove accuracy.
+- **Label a material figure that rests on a single source as "single-source"**
+  when you present it, and an estimate as "estimate" — never present an
   uncorroborated figure as established fact.
+
+- Keep collection within its assigned scope. Hand off observations and unresolved
+  gaps; do not turn data verification into downstream metric calculation or a new
+  research report. A missing calendar or definition remains unknown, not a reason
+  to manufacture a defect from memory or run unrelated sensitivity analyses.
 
 This discipline is what separates analysis from aggregation.

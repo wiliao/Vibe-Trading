@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from src.data_gateway.reads import managed_reader
+
 import csv
 import io
 import json
@@ -1137,6 +1139,7 @@ class PortfolioService:
             return _decimal(cad[0]), cad[1], True
 
     @staticmethod
+    @managed_reader
     def _fetch_fx() -> tuple[Decimal, str]:
         """Fetch USD/CAD from the public reference-rate endpoint.
 

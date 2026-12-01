@@ -8,6 +8,7 @@ removed market.
 
 from __future__ import annotations
 
+import pandas as pd
 import pytest
 
 from backtest.engines._market_hooks import _detect_market, code_currency

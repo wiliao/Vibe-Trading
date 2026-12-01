@@ -66,12 +66,16 @@ def test_active_settings_are_not_reported_unused() -> None:
     assert not config.get("_run_card_unrecognized_config_warning")
 
 
-def test_canadian_rules_ignore_the_unsupported_us_commission_key() -> None:
+def test_us_commission_refusal_makes_the_key_recognised() -> None:
+    # The engine actively rejects a generic ``commission`` on an all-US run, so
+    # it reads the key. A Canadian-only run therefore must not report it as an
+    # unrecognised setting (the refusal is US-only; CA commission is broker-
+    # configured via ``ca_commission``). The positive "key nobody reads" case is
+    # covered by ``test_unused_options_setting_is_visible_in_real_run_card``.
     config = {"codes": ["SHOP.TO"], "commission": 0.001}
     engine = _create_market_engine("yahoo", config, config["codes"])
     assert isinstance(engine, GlobalEquityEngine)
-    warning = config.get("_run_card_unrecognized_config_warning")
-    assert warning is not None and "commission" in warning
+    assert not config.get("_run_card_unrecognized_config_warning")
 
 
 def test_composite_includes_config_read_by_its_actual_subengines() -> None:
