@@ -55,6 +55,8 @@
 
 ## 📰 News
 
+- **2026-12-06** 🛠️ **SEC filing, strategy decay and data-tool fixes** — 8-K item reads no longer stop at a cross-reference such as "Item 9.01 of this report", find lettered headings such as "Item 9.01(d)", and end before the report's signature block. Strategy decay compares a strategy's recent Sharpe with its own baseline, and a swarm task that asks for a new file without naming it completes only once such a file is written. Beijing 920xxx codes resolve to `.BJ`, a missing Fear & Greed reading is an error instead of 0, the harmonic example tells a Bat from a Gartley, and the Compare page shows each run's volatility. [#2460](https://github.com/HKUDS/Vibe-Trading/issues/2460) · [#2486](https://github.com/HKUDS/Vibe-Trading/issues/2486) · [#2488](https://github.com/HKUDS/Vibe-Trading/issues/2488) · [#2471](https://github.com/HKUDS/Vibe-Trading/issues/2471) · [#2453](https://github.com/HKUDS/Vibe-Trading/issues/2453)
+
 > ⚠️ **安全警告：** X 账号 `VibeTrading_HKU`、Virtuals 项目 `101845` 及代币合约 `0x640BDBF77b6447E8b7DB7894cED84BD1c40571f4` 均非 Vibe-Trading 官方。我们从未发行或背书任何代币或 meme 币。请勿购买、连接钱包或签名。[详细说明](SECURITY.md#official-channels--impersonation)。
 
 

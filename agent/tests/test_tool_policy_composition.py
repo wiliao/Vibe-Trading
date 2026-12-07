@@ -54,7 +54,13 @@ def test_http_service_binds_the_host_policy(monkeypatch, tmp_path, restricted):
     monkeypatch.setattr(state, "_attach_delivery_listener", lambda _: None)
     try:
         service = state._get_session_service()
-        assert service.policy == restricted
+        # The service must bind the host policy object. Compare the configured
+        # policy fields rather than whole-value equality: the runtime root is
+        # allocated per process, so two FileRoots snapshots taken at different
+        # moments legitimately differ on that one field.
+        assert service.policy.prefixes == restricted.prefixes
+        assert service.policy.bash == restricted.bash
+        assert service.policy.file_roots.writes == restricted.file_roots.writes
         assert service._factory.policy is service.policy
     finally:
         release_sessions_dir(tmp_path / "sessions", HTTP_SERVER_OWNER)
