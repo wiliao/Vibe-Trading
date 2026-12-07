@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from src.tools import alpha_bench_tool as tool
+from src.factors.universes import sp500
 
 
 @pytest.mark.parametrize(
     ("codes", "source", "source_date", "degraded"),
     [
-        (["AAPL"], "wikipedia", tool._SP500_CONSTITUENT_SOURCE_DATE, False),
+        (["AAPL"], "wikipedia", sp500.CONSTITUENT_SOURCE_DATE, False),
         ([], "hand-picked fallback", None, True),
     ],
 )
@@ -27,10 +27,10 @@ def test_sp500_source_date_matches_the_roster(
         def fetch(self, *_args, **_kwargs) -> dict:
             return {}
 
-    monkeypatch.setattr(tool, "_fetch_sp500_constituents", lambda: (codes, {}))
+    monkeypatch.setattr(sp500, "fetch_constituents", lambda: (codes, {}))
     monkeypatch.setattr("src.market_data.get_loader", lambda _source: _Loader)
 
-    panel = tool._load_sp500_panel("2024-01-01", "2024-01-31")
+    panel = sp500.load_panel("2024-01-01", "2024-01-31")
 
     assert panel["_meta"]["constituent_source"] == source
     assert panel["_meta"]["constituent_source_date"] == source_date

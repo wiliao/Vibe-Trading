@@ -30,7 +30,7 @@ class CheckResult:
 
 def _check_llm_provider() -> CheckResult:
     """Verify LLM provider connectivity."""
-    from src.providers.settings import _ensure_dotenv, _sync_provider_env
+    from src.providers.settings import _ensure_dotenv, _sync_provider_env, resolve_config
     from src.providers.diagnostics import provider_diagnostics
 
     _ensure_dotenv()
@@ -63,8 +63,21 @@ def _check_llm_provider() -> CheckResult:
     _sync_provider_env()
     from src.product.tool_policy import ToolPolicy
 
-    diagnostics = provider_diagnostics(policy=ToolPolicy.from_config(get_env_config()))
-    base_url = os.getenv("OPENAI_BASE_URL", "") or os.getenv("OPENAI_API_BASE", "")  # noqa: env-gate — diagnostic base URL fallback
+    try:
+        diagnostics = provider_diagnostics(policy=ToolPolicy.from_config(get_env_config()))
+        resolved_base_url = resolve_config().base_url
+    except (RuntimeError, ValueError, KeyError) as exc:
+        # A configuration the runtime refuses (a removed provider, a custom
+        # provider with no active profile) is a failed check, not a crash: the
+        # server must still start so the provider can be changed in Settings.
+        return CheckResult(
+            name=f"LLM ({provider})",
+            status="error",
+            message=str(exc),
+            impact="agent cannot function",
+            critical=True,
+        )
+    base_url = resolved_base_url or os.getenv("OPENAI_BASE_URL", "") or os.getenv("OPENAI_API_BASE", "")  # noqa: env-gate — diagnostic base URL fallback
     proxy_label = ",".join(sorted(diagnostics.get("proxy", {}).keys())) or "none"
     diag_hint = (
         f"base={diagnostics['base_url']} "

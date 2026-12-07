@@ -1,9 +1,10 @@
 """Alpha bench orchestrator: registry → universe panel → IC/IR → HTML report.
 
-W2 scaffold: implements the orchestration shape and HTML rendering. Universe
-loaders that need network calls return a clean "not yet implemented" envelope —
-the full universe wiring lands in W4. The HTML path is autoescaped via Jinja2,
-with manual ``html.escape`` fallback when Jinja2 is absent, plus a strict CSP
+Benchmarks run on the panel universes of ``src.factors.universes.registry.BENCH_UNIVERSES``,
+which owns each universe's loader, readiness and enrichment (and
+states each roster's survivorship caveat). Unknown names and single-asset
+universes are rejected before data loading. The HTML path is autoescaped via Jinja2, with
+manual ``html.escape`` fallback when Jinja2 is absent, plus a strict CSP
 ``<meta>`` so the report cannot fetch or execute external resources.
 
 Output contract — JSON envelope:
@@ -34,7 +35,6 @@ import logging
 import os
 import re
 import secrets
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -46,16 +46,27 @@ from src.agent.tools import BaseTool, FileBoundTool
 from src.config.accessor import get_env_config
 from src.config.paths import get_runtime_root
 from src.tools.path_utils import OUTSIDE_WRITE_ROOTS, FileRoots, resolve_output_dir
+from src.factors.data_availability import build_availability_contract
+from src.factors.universes.registry import (
+    FUNDAMENTAL_PREFIX,
+    enrich_panel,
+    fundamental_exclusion_error,
+    fundamental_source_note,
+    fundamental_keys,
+    get_panel_universe,
+    panel_universe_keys,
+    single_asset_keys,
+    split_supported_alphas,
+    validate_data_requirements,
+)
+from src.factors.research_contract import (
+    RESEARCH_MODES,
+    RESEARCH_STAGES,
+    build_bench_research_contract,
+)
 
 logger = logging.getLogger(__name__)
 
-# Date the SP500 constituent list was sampled from Wikipedia (best-effort label
-# for the survivorship-bias warning in the bench summary's ``meta`` block).
-_SP500_CONSTITUENT_SOURCE_DATE = "2026-05-17"
-# Below this share of named sectors the tag is worse than absent: one
-# "unknown" bucket demeans as a single group, which is the global fallback
-# the alphas already have, but reported as industry neutralization.
-_SP500_MIN_SECTOR_COVERAGE = 0.9
 
 # ---------------------------------------------------------------------------
 # Universe + period parsing
@@ -63,12 +74,6 @@ _SP500_MIN_SECTOR_COVERAGE = 0.9
 
 _PERIOD_YEAR = re.compile(r"^(\d{4})-(\d{4})$")
 _PERIOD_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})/(\d{4}-\d{2}-\d{2})$")
-
-# Universe → (market_key, universe_meta_tag). Only the listed universes have a
-# defined contract; everything else returns "not yet implemented".
-_UNIVERSE_TAG = {
-    "sp500": "equity_us",
-}
 
 
 def _parse_period(period: str) -> tuple[str, str]:
@@ -102,33 +107,32 @@ def _load_universe_panel(
     with one column per instrument.
 
     Args:
-        universe: ``sp500``.
+        universe: A panel universe key from ``src.factors.universes.registry``. A
+            single-asset universe is rejected before cache or data access.
         period: ``YYYY-YYYY`` or ``YYYY-MM-DD/YYYY-MM-DD``.
         use_cache: When True (default) reuse a pickle in
             ``~/.vibe-trading/cache/`` if the same universe+period was fetched
             before. Set to False to force a re-fetch.
 
+    Returns:
+        The panel the universe's loader produced.
+
     Raises:
-        ValueError: unknown universe or bad period.
+        ValueError: Unsupported universe or invalid period.
+        RuntimeError: The loader failed or produced an empty panel.
     """
-    if universe not in _UNIVERSE_TAG:
-        raise ValueError(
-            f"universe {universe!r} not recognized; expected one of {sorted(_UNIVERSE_TAG)}"
-        )
+    spec = get_panel_universe(universe)
     start, end = _parse_period(period)
 
     cache_dir = get_runtime_root() / "cache"
-    cache_path = cache_dir / f"{universe}_{start}_{end}.pkl"
+    cache_path = cache_dir / f"{spec.key}_{start}_{end}.pkl"
     if use_cache and cache_path.is_file():
         cached = _read_pickle_cache(cache_path)
         if cached is not None:
             logger.info("universe %s: loaded from cache %s", universe, cache_path)
             return cached
 
-    if universe == "sp500":
-        panel = _load_sp500_panel(start, end)
-    else:  # pragma: no cover — guarded above
-        raise ValueError(f"unhandled universe {universe!r}")
+    panel = spec.load(start, end)
 
     if not panel or "close" not in panel or panel["close"].empty:
         raise RuntimeError(
@@ -257,311 +261,8 @@ def _hashes_equal(a: str, b: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Universe loaders
-# ---------------------------------------------------------------------------
-
-
-_SP500_FALLBACK_CODES = [
-    "AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "BRK-B",
-    "JPM", "JNJ", "V", "PG", "UNH", "MA", "HD", "XOM", "LLY", "MRK",
-    "PEP", "KO", "ABBV", "AVGO", "CVX", "WMT", "COST", "ADBE", "MCD",
-    "CRM", "ACN", "BAC", "TMO", "ORCL", "CSCO", "ABT", "WFC", "DHR",
-    "VZ", "PFE", "INTC", "DIS", "CMCSA", "AMD", "TXN", "PM", "QCOM",
-    "NEE", "RTX", "HON", "T", "IBM",
-]
-
-
-def _load_sp500_panel(start: str, end: str) -> dict[str, pd.DataFrame]:
-    """SP500 panel via the shared per-symbol loader fallback. Adds vwap = (O+H+L+C)/4 fallback for alpha101.
-
-    Survivorship-bias warning: ``_fetch_sp500_constituents`` returns Wikipedia's
-    *current* member list, not a point-in-time snapshot. Names that dropped out
-    of the index during ``start..end`` (delistings, mergers, downgrades) are
-    silently excluded — so IC stats are biased upward. The caller (bench
-    runner) surfaces this in the bench summary's ``meta`` block via the
-    ``_meta`` panel key set below.
-    """
-    codes, sectors = _fetch_sp500_constituents()
-    constituent_source = "wikipedia"
-    constituent_source_date: str | None = _SP500_CONSTITUENT_SOURCE_DATE
-    if not codes:
-        codes = list(_SP500_FALLBACK_CODES)
-        sectors = {}
-        constituent_source = "hand-picked fallback"
-        constituent_source_date = None
-        logger.warning("sp500: using %d-name fallback (degraded run)", len(codes))
-
-    logger.warning(
-        "SP500 universe uses current constituents (%s @ %s) → survivorship-biased",
-        constituent_source,
-        constituent_source_date,
-    )
-
-    # yfinance loader expects project-style symbols (``AAPL.US``).
-    project_codes = [f"{c}.US" for c in codes]
-    from src.market_data import fetch_market_data, get_loader
-
-    response = fetch_market_data(
-        codes=project_codes, start_date=start, end_date=end, source="auto",
-        include_provenance=True, as_frames=True, loader_resolver=get_loader,
-    )
-    fetched = {code: frame for code, frame in response.items() if not code.startswith("_")}
-    missing = response.get("_unresolved", [])
-
-    panel = _wide_from_fetched(fetched, include_amount=False)
-    # Synthetic vwap for alpha101 alphas that require it on US universe
-    if all(k in panel for k in ("open", "high", "low", "close")):
-        panel["vwap"] = (panel["open"] + panel["high"] + panel["low"] + panel["close"]) / 4.0
-
-    # 19 alpha101 alphas are industry-neutralized and the registry refuses them
-    # outright when the panel carries no ``sector`` tag, so the bench reported
-    # n_skipped=19 on every SP500 run. The labels come from the same Wikipedia
-    # table the constituents do — no extra request, no per-name lookup.
-    sector_coverage = 0.0
-    if sectors and "close" in panel and not panel["close"].empty:
-        columns = panel["close"].columns
-        labels = [sectors.get(str(code).removesuffix(".US"), "") for code in columns]
-        sector_coverage = sum(1 for label in labels if label) / len(labels)
-        # A mostly-unlabelled panel would demean one big "unknown" bucket, which
-        # is the global-demean fallback wearing a sector tag. Say so instead.
-        if sector_coverage >= _SP500_MIN_SECTOR_COVERAGE:
-            panel["sector"] = pd.DataFrame(
-                np.repeat(
-                    np.array([label or "UNKNOWN" for label in labels], dtype=object)[None, :],
-                    len(panel["close"].index),
-                    axis=0,
-                ),
-                index=panel["close"].index,
-                columns=columns,
-            )
-        else:
-            logger.warning(
-                "sp500: sector coverage %.1f%% below %.0f%% — leaving the tag off "
-                "so industry-neutralized alphas skip rather than demean one bucket",
-                sector_coverage * 100,
-                _SP500_MIN_SECTOR_COVERAGE * 100,
-            )
-
-    # Attach a non-DataFrame metadata blob. Registry.compute() only iterates
-    # required column names, so this extra key is ignored by the compute path.
-    panel["_meta"] = {
-        "universe": "sp500",
-        "requested_instruments": len(project_codes),
-        "fetched_instruments": len(fetched),
-        "missing_instruments": missing,
-        "data_diagnostics": response.get("_diagnostics", {}),
-        "price_sources": sorted({item["source"] for item in response.get("_provenance", {}).values()}),
-        "survivorship_bias": True,
-        "degraded": constituent_source == "hand-picked fallback",
-        "constituent_source": constituent_source,
-        "constituent_source_date": constituent_source_date,
-        "constituent_count": len(codes),
-        "sector_source": "wikipedia GICS" if "sector" in panel else None,
-        "sector_coverage": round(sector_coverage, 4),
-    }
-    return panel
-
-
-def _fetch_sp500_constituents() -> tuple[list[str], dict[str, str]]:
-    """Pull current S&P 500 tickers and GICS sectors from Wikipedia.
-
-    The sector labels ride along in the table we already request, so the 19
-    industry-neutralized alpha101 alphas cost no extra call. Returns
-    ``([], {})`` on any failure.
-    """
-    url = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
-    try:
-        import io
-
-        from src.data_gateway.reads import public_http_get
-
-        resp = public_http_get(
-            url,
-            headers={
-                "User-Agent": (
-                    "Vibe-Trading/0.1 (research bench; "
-                    "https://github.com/HKUDS/Vibe-Trading)"
-                )
-            },
-            timeout=20,
-        )
-        resp.raise_for_status()
-        tables = pd.read_html(io.StringIO(resp.text))
-        for tbl in tables:
-            if "Symbol" in tbl.columns:
-                # yfinance prefers ``BRK-B`` over ``BRK.B`` — normalise
-                symbols = tbl["Symbol"].astype(str).str.strip().str.replace(".", "-", regex=False)
-                keep = symbols.ne("") & symbols.ne("nan")
-                tickers = symbols[keep].tolist()
-                sectors: dict[str, str] = {}
-                if "GICS Sector" in tbl.columns:
-                    labels = tbl["GICS Sector"].astype(str).str.strip()
-                    sectors = {
-                        symbol: label
-                        for symbol, label in zip(symbols[keep], labels[keep])
-                        if label and label != "nan"
-                    }
-                logger.info(
-                    "sp500: %d tickers from Wikipedia (%d with a GICS sector)",
-                    len(tickers),
-                    len(sectors),
-                )
-                return tickers, sectors
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("sp500 Wikipedia fetch failed: %s", exc)
-    return [], {}
-
-
-def _wide_from_fetched(
-    fetched: dict[str, pd.DataFrame], *, include_amount: bool
-) -> dict[str, pd.DataFrame]:
-    """Stack per-code OHLCV frames into wide panels keyed by field."""
-    if not fetched:
-        return {}
-    all_dates = sorted(set().union(*(df.index for df in fetched.values())))
-    if not all_dates:
-        return {}
-    all_codes = sorted(fetched.keys())
-    date_index = pd.DatetimeIndex(all_dates)
-    fields = ["open", "high", "low", "close", "volume"]
-    if include_amount:
-        fields.append("amount")
-
-    panel: dict[str, pd.DataFrame] = {}
-    for field in fields:
-        present = {
-            code: df[field] for code, df in fetched.items() if field in df.columns
-        }
-        if not present:
-            continue
-        # pd.concat over a dict of Series gives a wide frame with codes as
-        # columns in one pass — avoids the per-code reindex+DataFrame build.
-        wide = pd.concat(present, axis=1)
-        wide = wide.reindex(index=date_index, columns=all_codes)
-        panel[field] = wide.astype(float)
-    return panel
-
-
-def _retry(fn, *, tries: int = 3, base_delay: float = 1.0):
-    """Call ``fn`` up to ``tries`` times with exponential backoff."""
-    import time
-
-    last_exc: Exception | None = None
-    for attempt in range(tries):
-        try:
-            return fn()
-        except Exception as exc:  # noqa: BLE001 — recoverable network errors
-            last_exc = exc
-            if attempt == tries - 1:
-                break
-            delay = base_delay * (2 ** attempt)
-            logger.debug("retry %d/%d after %.1fs: %s", attempt + 1, tries, delay, exc)
-            time.sleep(delay)
-    if last_exc is not None:
-        logger.warning("retry exhausted: %s", last_exc)
-    return None
-
-
-# ---------------------------------------------------------------------------
 # Per-alpha IC bench
 # ---------------------------------------------------------------------------
-
-
-def _validate_bench_data_requirements(registry: Any, alpha_ids: list[str], universe: str) -> list[str]:
-    """Validate known universe constraints before making data requests.
-
-    Args:
-        registry: Registry holding the selected factors.
-        alpha_ids: Factors to evaluate.
-        universe: Requested stock universe.
-
-    Returns:
-        Required fundamental column names.
-
-    Raises:
-        ValueError: If US-only SEC inputs are requested from another universe.
-    """
-    columns = sorted({column for aid in alpha_ids
-                      for column in (registry.get(aid).meta or {}).get("columns_required", [])
-                      if column.startswith("fund:")})
-    if columns and universe != "sp500":
-        raise ValueError("Fundamental factor evaluation currently uses SEC US filings. Choose the S&P 500 universe.")
-    return columns
-
-
-def _split_alphas_by_universe_support(
-    registry: Any, alpha_ids: list[str], universe: str
-) -> tuple[list[str], list[str]]:
-    """Split the selection into (benchable, excluded) for this universe.
-
-    ``fund:*`` inputs are served from SEC US filings, which only the sp500
-    panel carries; on any other universe the declaring alphas are excluded
-    with disclosure instead of failing the whole bench — the mirror of the
-    sp500 path, where CN ``val:*`` alphas SkipAlpha cleanly on missing
-    columns. ``_validate_bench_data_requirements`` remains the backstop for
-    callers that bypass this split.
-
-    Args:
-        registry: Registry holding the selected factors.
-        alpha_ids: Factors selected for the bench.
-        universe: Requested stock universe.
-
-    Returns:
-        ``(kept, excluded)`` — alphas benchable on this universe, and alphas
-        excluded because they declare ``fund:*`` columns off sp500.
-    """
-    if universe == "sp500":
-        return list(alpha_ids), []
-    kept: list[str] = []
-    excluded: list[str] = []
-    for aid in alpha_ids:
-        columns = (registry.get(aid).meta or {}).get("columns_required", [])
-        if any(str(column).startswith("fund:") for column in columns):
-            excluded.append(aid)
-        else:
-            kept.append(aid)
-    return kept, excluded
-
-
-def _prepare_bench_panel(registry: Any, alpha_ids: list[str], panel: dict, universe: str, period: str) -> dict:
-    """Load only the declared PIT fundamental inputs for the selected factors.
-
-    Args:
-        registry: Registry holding the factors being evaluated.
-        alpha_ids: Selected factor identifiers.
-        panel: Observed price panel; never mutated or filled with invented values.
-        universe: Stock universe; SEC fundamentals cover US stocks. A factor
-            declaring a column this universe has no supplier for SkipAlpha.
-        period: Requested historical period.
-
-    Returns:
-        A panel including the required fundamental columns.
-
-    Raises:
-        ValueError: If SEC inputs are requested for a non-US universe.
-        RuntimeError: If fewer than two stocks have the required financial inputs.
-    """
-    columns = [column for column in _validate_bench_data_requirements(registry, alpha_ids, universe) if column not in panel]
-    if not columns:
-        return panel
-
-    start, end = _parse_period(period)
-    close = panel["close"]
-    enriched = dict(panel)
-    if columns:
-        from backtest.loaders.fundamentals_loader import load_fundamental_panel
-
-        fields = [column.removeprefix("fund:") for column in columns]
-        loaded = load_fundamental_panel(symbols=list(close.columns), fields=fields, start=start, end=end, pit=True, index=close.index)
-        for column, field in zip(columns, fields):
-            frame = loaded.get(field)
-            if frame is None or frame.notna().any().sum() < 2:
-                raise RuntimeError(f"SEC field {field!r} has data for fewer than two stocks. Check SEC connectivity and filing coverage for this period.")
-            # Date-only SEC filings can arrive after close(t). IC uses them
-            # on t+1; the engine's separate next-bar execution is unchanged.
-            enriched[column] = frame.reindex(index=close.index, columns=close.columns).shift(1)
-        enriched["_meta"] = {**enriched.get("_meta", {}), "fundamental_source": "sec", "fundamental_pit": True, "fundamental_pit_lag_bars": 1}
-    return enriched
 
 
 # Cap for the tool-level bench horizon parameter: 252 bars ≈ one trading year.
@@ -928,6 +629,19 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
     if not period or not isinstance(period, str):
         return {"status": "error", "error": "period is required (string)"}
 
+    research_mode = kwargs.get("research_mode", "explore")
+    research_stage = kwargs.get("research_stage", "single_factor_evaluation")
+    if research_mode not in RESEARCH_MODES:
+        return {
+            "status": "error",
+            "error": f"research mode must be one of {RESEARCH_MODES}",
+        }
+    if research_stage not in RESEARCH_STAGES:
+        return {
+            "status": "error",
+            "error": f"research stage must be one of {RESEARCH_STAGES}",
+        }
+
     try:
         _parse_period(period)
     except ValueError as exc:
@@ -982,28 +696,26 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
             "error": "no alphas matched the selection (registry empty or filters too narrow)",
         }
 
-    alpha_ids, universe_excluded = _split_alphas_by_universe_support(registry, alpha_ids, universe)
+    alpha_ids, universe_excluded = split_supported_alphas(registry, alpha_ids, universe)
     if not alpha_ids:
         return {
             "status": "error",
-            "error": (
-                f"all {len(universe_excluded)} selected alphas require SEC US filings "
-                f"(fund:* inputs); the {universe!r} universe cannot serve them. "
-                "Choose the S&P 500 universe."
-            ),
+            "error": fundamental_exclusion_error(len(universe_excluded), universe),
             "universe_excluded": universe_excluded,
         }
     if universe_excluded:
         logger.info(
-            "alpha_bench: %d alpha(s) excluded on %s — fund:* inputs need SEC US filings (sp500): %s",
+            "alpha_bench: %d alpha(s) excluded on %s — fund:* inputs need %s: %s",
             len(universe_excluded),
             universe,
+            fundamental_source_note(),
             ", ".join(universe_excluded[:10]),
         )
 
-    # Load panel — W4 universe loader fetches constituents + OHLCV (+ amount, vwap).
+    # Load panel — the universe loader attaches the membership appropriate to
+    # the market and fetches OHLCV (plus amount and vwap where available).
     try:
-        _validate_bench_data_requirements(registry, alpha_ids, universe)
+        validate_data_requirements(registry, alpha_ids, universe)
         panel = _load_universe_panel(universe, period)
     except (ValueError, NotImplementedError, RuntimeError) as exc:
         return {
@@ -1016,7 +728,7 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
         }
 
     try:
-        panel = _prepare_bench_panel(registry, alpha_ids, panel, universe, period)
+        panel = enrich_panel(registry, alpha_ids, panel, universe, *_parse_period(period))
         return_df = _compute_forward_returns(panel, horizon=horizon)
     except Exception as exc:
         return {"status": "error", "error": f"forward returns failed: {exc}"}
@@ -1039,6 +751,35 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     report_path = output_dir / f"alpha_bench_{ts}_{secrets.token_hex(16)}.html"
 
+    required_fields = sorted(
+        {
+            str(column)
+            for aid in alpha_ids
+            for column in (registry.get(aid).meta or {}).get("columns_required", [])
+        }
+    )
+    panel_meta = panel.get("_meta") if isinstance(panel, dict) else None
+    universe_meta = dict(panel_meta) if isinstance(panel_meta, dict) else {}
+    universe_meta["data_availability"] = build_availability_contract(
+        panel,
+        universe=universe,
+        period=period,
+        required_fields=required_fields,
+    )
+    try:
+        universe_meta["research"] = build_bench_research_contract(
+            mode=research_mode,
+            stage=research_stage,
+            universe=universe,
+            period=period,
+            factor_ids=alpha_ids,
+            zoo=kwargs.get("zoo"),
+            horizon=horizon,
+            method="rank_ic",
+        )
+    except ValueError as exc:
+        return {"status": "error", "error": str(exc)}
+
     context = {
         "csp": _CSP,
         "css": _REPORT_CSS,
@@ -1049,6 +790,7 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
         "n_skipped": len(failures),
         "top": top,
         "failures": failures[:10],
+        "meta": universe_meta,
     }
 
     try:
@@ -1068,6 +810,7 @@ def run_alpha_bench(**kwargs: Any) -> dict[str, Any]:
         "horizon": horizon,
         "forward_return_sampling": "non_overlapping" if horizon > 1 else "daily",
         "top": top,
+        "meta": universe_meta,
     }
     if universe_excluded:
         envelope["universe_excluded"] = universe_excluded
@@ -1096,7 +839,12 @@ class AlphaBenchTool(FileBoundTool, BaseTool):
             },
             "universe": {
                 "type": "string",
-                "description": "sp500 (resolved via existing data tools).",
+                "description": (
+                    f"{' | '.join(panel_universe_keys())}. {', '.join(single_asset_keys())} is "
+                    "single-asset and is rejected before data loading. Alphas requiring "
+                    f"{FUNDAMENTAL_PREFIX}* SEC filings need {', '.join(fundamental_keys())}; "
+                    "elsewhere they are excluded."
+                ),
             },
             "period": {
                 "type": "string",
@@ -1116,6 +864,18 @@ class AlphaBenchTool(FileBoundTool, BaseTool):
                     "non-overlapping (end-anchored); 21 ≈ monthly, the "
                     "conventional horizon for fundamental factors. Range 1-252."
                 ),
+            },
+            "research_stage": {
+                "type": "string",
+                "enum": list(RESEARCH_STAGES),
+                "default": "single_factor_evaluation",
+                "description": "Stage recorded in the factor-research contract.",
+            },
+            "research_mode": {
+                "type": "string",
+                "enum": list(RESEARCH_MODES),
+                "default": "explore",
+                "description": "Declared research mode; metadata only, does not enforce locked evaluation.",
             },
             "output_dir": {
                 "type": "string",

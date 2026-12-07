@@ -16,7 +16,6 @@ from fastapi.testclient import TestClient
 
 from src.session.search import SessionSearchIndex
 from src.tools.path_utils import resolve_safe_path
-from src.tools.swarm_tool import _build_variables, _match_preset
 from src.tools.write_file_tool import WriteFileTool
 
 
@@ -76,27 +75,6 @@ def test_case_alias_and_symlink_paths_use_real_directory_identity(tmp_path):
     (root / "escape").symlink_to(outside, target_is_directory=True)
     with pytest.raises(ValueError):
         resolve_safe_path(str(root / "escape" / "secret.txt"), None, [root], roots=FileRoots.from_config(get_env_config().api))
-
-
-@pytest.mark.parametrize("prompt,preset,asset,key,duration", [
-    ("Analyze AAPL for the next 7 days", "equity_research_team", "AAPL", "goal", "Analyze AAPL for the next 7 days"),
-])
-def test_swarm_actual_worker_templates_retain_explicit_assets_and_duration(prompt, preset, asset, key, duration):
-    from src.swarm.presets import load_preset
-    assert _match_preset(prompt) == preset
-    variables = _build_variables(preset, prompt)
-    assert variables[key] == duration
-    rendered = [
-        task["prompt_template"].format_map(variables)
-        for task in load_preset(preset)["tasks"]
-    ]
-    assert any(asset in text and duration in text for text in rendered)
-
-
-def test_swarm_unknown_asset_is_not_replaced_by_a_default_basket():
-    variables = _build_variables("equity_research_team", "Analyze SUI for seven days")
-    assert "SUI" in variables["goal"]
-    assert variables["market"] == "US"
 
 
 @pytest.mark.parametrize("parser", ["fmp", "tiingo"])

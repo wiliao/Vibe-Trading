@@ -513,7 +513,7 @@ def test_settings_reads_reject_remote_dev_mode_clients(
             [
                 "LANGCHAIN_PROVIDER=openrouter",
                 "OPENROUTER_API_KEY=or-secret-value",
-                "TUSHARE_TOKEN=ts-secret-token",
+                "FINNHUB_API_KEY=ts-secret-token",
             ]
         )
         + "\n",
@@ -711,8 +711,8 @@ def test_update_source_orders_persists_and_hot_applies(
                 {
                     "market": "us_equity",
                     "order": [
-                        "stooq", "yahoo", "sina", "eastmoney", "yfinance",
-                        "tiingo", "fmp", "finnhub", "alphavantage", "local",
+                        "sina", "yahoo", "eastmoney", "yfinance", "tiingo",
+                        "fmp", "finnhub", "alphavantage", "local",
                     ],
                 },
             ],
@@ -724,16 +724,16 @@ def test_update_source_orders_persists_and_hot_applies(
         e for e in response.json()["source_orders"] if e["market"] == "us_equity"
     )
     # Response reports the new effective order...
-    assert entry["effective_order"][0] == "stooq"
+    assert entry["effective_order"][0] == "sina"
     assert entry["override"] is not None
-    assert entry["override"][0] == "stooq"
+    assert entry["override"][0] == "sina"
     # ...persisted to the dotenv...
     env_text = (tmp_path / ".env").read_text(encoding="utf-8")
-    assert "MARKET_DATA_ORDER_US_EQUITY=stooq,yahoo,sina" in env_text
+    assert "MARKET_DATA_ORDER_US_EQUITY=sina,yahoo,eastmoney" in env_text
     # ...synced into the running process env...
-    assert os.environ.get("MARKET_DATA_ORDER_US_EQUITY", "").startswith("stooq,")
+    assert os.environ.get("MARKET_DATA_ORDER_US_EQUITY", "").startswith("sina,")
     # ...and hot-applied to the live registry chain.
-    assert registry.FALLBACK_CHAINS["us_equity"][0] == "stooq"
+    assert registry.FALLBACK_CHAINS["us_equity"][0] == "sina"
 
 
 def test_update_source_orders_reset_clears_override(
@@ -750,8 +750,8 @@ def test_update_source_orders_reset_clears_override(
                 {
                     "market": "us_equity",
                     "order": [
-                        "stooq", "yahoo", "sina", "eastmoney", "yfinance",
-                        "tiingo", "fmp", "finnhub", "alphavantage", "local",
+                        "sina", "yahoo", "eastmoney", "yfinance", "tiingo",
+                        "fmp", "finnhub", "alphavantage", "local",
                     ],
                 },
             ],

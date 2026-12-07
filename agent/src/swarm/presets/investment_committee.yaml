@@ -45,8 +45,7 @@ agents:
 
       Use factor_analysis for quant support; use load_skill for frameworks.
     tools: [bash, read_file, write_file, load_skill, quantlib_call, technical_indicators, portfolio_risk_xray, get_market_data, factor_analysis,
-            get_financial_statements, get_fund_flow, get_stock_profile, get_stock_news,
-            get_stock_news]
+            get_financial_statements, get_fund_flow, get_stock_profile, get_stock_news]
     skills: [technical-basic, valuation-model, yfinance, earnings-revision, social-media-intelligence]
     max_iterations: 50
     timeout_seconds: 1800
@@ -122,8 +121,7 @@ agents:
       Use technical_indicators for RSI, moving averages and volume statistics.
       Use factor_analysis for risk-factor views; use load_skill for risk frameworks.
     tools: [bash, read_file, write_file, load_skill, quantlib_call, technical_indicators, portfolio_risk_xray, get_market_data, factor_analysis, get_options_chain,
-            get_financial_statements, get_fund_flow, get_stock_profile, get_stock_news,
-            get_stock_news]
+            get_financial_statements, get_fund_flow, get_stock_profile, get_stock_news]
     skills: [technical-basic, valuation-model, yfinance, risk-analysis, volatility]
     max_iterations: 50
     timeout_seconds: 1800
@@ -216,8 +214,7 @@ agents:
 
       Stay independent; do not cheerlead either side; optimize portfolio-level risk.
     tools: [bash, read_file, write_file, load_skill, quantlib_call, technical_indicators, portfolio_risk_xray, get_market_data, get_options_chain, options_pricing, options_payoff,
-            get_financial_statements, get_fund_flow, get_stock_profile, get_stock_news,
-            get_stock_news]
+            get_financial_statements, get_fund_flow, get_stock_profile, get_stock_news]
     skills: [risk-analysis, volatility, correlation-analysis]
     max_iterations: 50
     timeout_seconds: 1800

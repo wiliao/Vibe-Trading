@@ -574,6 +574,9 @@ class PathConfig(_EnvBase):
 
     vibe_trading_hypotheses_path: str = Field(alias="VIBE_TRADING_HYPOTHESES_PATH", default="")
     vibe_trading_goal_db_path: str = Field(alias="VIBE_TRADING_GOAL_DB_PATH", default="")
+    vibe_trading_research_artifact_db_path: str = Field(
+        alias="VIBE_TRADING_RESEARCH_ARTIFACT_DB_PATH", default="",
+    )
     vibe_trading_playbook_dir: str = Field(alias="VIBE_TRADING_PLAYBOOK_DIR", default="")
     vibe_trading_swarm_agent_config: str = Field(
         alias="VIBE_TRADING_SWARM_AGENT_CONFIG", default="",
@@ -586,9 +589,6 @@ class PathConfig(_EnvBase):
     )
     vibe_trading_strategy_discovery_db_path: str = Field(
         alias="VIBE_TRADING_STRATEGY_DISCOVERY_DB_PATH", default="",
-    )
-    vibe_trading_research_artifact_db_path: str = Field(
-        alias="VIBE_TRADING_RESEARCH_ARTIFACT_DB_PATH", default="",
     )
 
 

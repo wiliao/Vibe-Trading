@@ -13,7 +13,7 @@ analysis, market data, fundamentals & capital-flow & news & discovery
 (get_fund_flow / get_stock_news / get_sec_filings /
 get_financial_statements / get_options_chain / get_stock_profile /
 screen_market / search_symbol / get_macro_series /
-qveris_search / qveris_inspect / qveris_execute),
+list_backtest_runs),
 institutional-research and alternative data (get_institutional_holdings /
 etf_holdings / prediction_market / research_papers), read-only finance math and
 market analytics (quantlib_call / cashflow_performance /
@@ -22,9 +22,7 @@ trading-connector reads, swarm orchestration, trade-journal and shadow-account
 analysis. Every exposed tool is read-only or research-only except
 refresh_strategy_evidence, which writes ONLY the disposable facade-owned
 strategy-evidence cache from local run artifacts; no order-placing or
-order-cancelling tool is ever surfaced via MCP. The QVeris tools additionally
-require QVeris paid routing (QVERIS_API_KEY + paid mode), and qveris_execute
-is billable research-data execution only — it never places orders.
+order-cancelling tool is ever surfaced via MCP.
 
 Usage:
     python mcp_server.py                    # stdio transport (default)
@@ -88,6 +86,7 @@ from src.market_data import (
     detect_source,
     get_loader,
 )
+from src.factors.research_contract import RESEARCH_MODES, RESEARCH_STAGES
 
 mcp = FastMCP("Vibe-Trading", version=APP_VERSION)
 
@@ -727,7 +726,7 @@ def add_goal_evidence(
         evidence_type: Evidence category, default evidence.
         tool_call_id: Source tool call id for traceability; it does not verify evidence by itself.
         run_id: Vibe-Trading run id. It verifies evidence only when the run directory exists.
-        source_provider: Data/provider name such as yfinance, OKX, tushare.
+        source_provider: Data/provider name such as yfinance, stooq, tiingo.
             Defaults to "agent_tool" when omitted.
         source_type: Source category such as market_data, document, backtest.
             Defaults to "tool_note" when omitted.
@@ -900,11 +899,10 @@ def backtest(run_dir: str) -> str:
     - code/signal_engine.py: strategy signal generation code
 
     Supported data sources (set in config.json "source" field):
-    - "yfinance": HK/US equities (free, no API key needed)
-    - "okx": cryptocurrency (free, no API key needed)
-    - "tushare": China A-shares (requires TUSHARE_TOKEN env var)
-    - "akshare": A-shares, US, HK, futures, forex (free, no API key)
-    - "ccxt": crypto from 100+ exchanges (free, no API key)
+    - "yfinance" / "yahoo": US and Canada equities (free, no API key needed)
+    - "eastmoney" / "sina" / "stooq": free US/Canada quote fallbacks
+    - "tiingo" / "fmp" / "alphavantage" / "finnhub": key-gated US sources
+    - "local": the user's own local dataset
     - "auto": auto-detect based on symbol format (with fallback)
 
     Returns metrics (Sharpe, return, drawdown, etc.) and artifact paths.
@@ -921,6 +919,27 @@ def backtest(run_dir: str) -> str:
     from src.tools.backtest_tool import run_backtest
 
     return run_backtest(run_dir, roots=_get_registry().policy.file_roots)
+
+
+@mcp.tool
+def list_backtest_runs(scope: str = "all", run_id: str = "", limit: int = 5, offset: int = 0) -> str:
+    """List earlier backtest runs (newest first, paged) so their artifacts can be read, not re-run.
+
+    Each run carries the absolute ``run_dir`` of its backtests for ``read_run_artifact``.
+    Without an active session, ``scope="session"`` also lists every run.
+
+    Args:
+        scope: "all" (default) or "session".
+        run_id: Only this bare run directory name.
+        limit: Runs per page [1, 20] (default 5).
+        offset: Runs to skip; use ``next_offset`` from the previous page.
+    """
+    registry = _get_registry()
+    return registry.execute(
+        "list_backtest_runs", {"scope": scope, "run_id": run_id or None, "limit": limit, "offset": offset}
+    )
+
+
 # ---------------------------------------------------------------------------
 # Factor analysis tool
 # ---------------------------------------------------------------------------
@@ -997,6 +1016,8 @@ def alpha_bench(
     top: int = 20,
     horizon: int = 1,
     output_dir: str | None = None,
+    research_stage: str = "single_factor_evaluation",
+    research_mode: str = "explore",
 ) -> str:
     """Benchmark one Alpha Zoo alpha or a complete zoo on a universe.
 
@@ -1011,6 +1032,8 @@ def alpha_bench(
             non-overlapping (end-anchored); 21 ≈ monthly, the conventional
             horizon for fundamental factors. Range 1-252.
         output_dir: Optional directory for the generated HTML report.
+        research_stage: Stage recorded in the factor-research contract.
+        research_mode: Declared mode; metadata only, not locked-evaluation enforcement.
     """
     if not alpha_id and not zoo:
         return json.dumps(
@@ -1070,6 +1093,15 @@ def alpha_bench(
             ensure_ascii=False,
         )
 
+    if research_stage not in RESEARCH_STAGES or research_mode not in RESEARCH_MODES:
+        return json.dumps(
+            {
+                "status": "error",
+                "error": "MCP alpha_bench research_stage or research_mode is not supported",
+            },
+            ensure_ascii=False,
+        )
+
     params: dict[str, Any] = {
         "universe": universe,
         "period": period,
@@ -1080,6 +1112,12 @@ def alpha_bench(
         params["alpha_id"] = alpha_id
     if zoo is not None:
         params["zoo"] = zoo
+    # Keep the legacy wire payload byte-for-byte stable when callers use the
+    # default stage; newer clients can opt into the additive research contract.
+    if research_stage != "single_factor_evaluation":
+        params["research_stage"] = research_stage
+    if research_mode != "explore":
+        params["research_mode"] = research_mode
 
     registry = _get_registry()
     if output_dir:
@@ -1223,13 +1261,15 @@ def compare_options_strategies(
     spot_max: float | None = None,
     spot_points: int = 121,
     scenario_iv_values: _lenient_float_list_opt = None,
+    underlying_qty: float = 0.0,
 ) -> str:
     """Compare up to four option strategies on one deterministic spot/IV grid.
 
     Each strategy has a unique ``name`` and ``legs`` in the same form as
-    ``analyze_options_payoff``. Returns analytic summaries plus expiry and
-    scenario P&L deltas against ``baseline_index``. Research only; no strategy
-    ranking, recommendation or order path is provided.
+    ``analyze_options_payoff``. Every strategy includes the same signed stock
+    position of ``underlying_qty * multiplier`` shares. Returns analytic
+    summaries plus expiry and scenario P&L deltas against ``baseline_index``.
+    Research only; no strategy ranking, recommendation or order path is provided.
     """
     params: dict[str, Any] = {
         "strategies": strategies,
@@ -1248,6 +1288,8 @@ def compare_options_strategies(
         params["spot_max"] = spot_max
     if scenario_iv_values is not None:
         params["scenario_iv_values"] = scenario_iv_values
+    if underlying_qty:
+        params["underlying_qty"] = underlying_qty
     registry = _get_registry()
     return registry.execute("options_strategy_compare", params)
 
@@ -1313,7 +1355,7 @@ def read_document(file_path: str) -> str:
 
 @mcp.tool
 def web_search(query: str, max_results: int = 5) -> str:
-    """Search the web via DuckDuckGo and return top results.
+    """Search the web with configured providers and free search engines.
 
     Returns titles, URLs, and snippets. Use read_url() to fetch full content
     from any result URL. Free, no API key required.
@@ -1396,7 +1438,7 @@ def read_run_artifact(
 
     Artifacts: friendly aliases ``equity``, ``trades``, ``metrics``,
     ``positions``, ``target_positions`` (CSVs under ``<run_dir>/artifacts/``),
-    ``ohlcv:<CODE>`` (e.g. ``ohlcv:600519.SH``) and ``run_card`` — plus any
+    ``ohlcv:<CODE>`` (e.g. ``ohlcv:AAPL.US``) and ``run_card`` — plus any
     run_dir-relative ``.csv``/``.json`` path listed in the run's
     ``run_card.json`` artifacts manifest (e.g. ``artifacts/validation.json``).
     The manifest is the trust anchor: a relative path it does not list is
@@ -2076,18 +2118,13 @@ def get_market_data(
     warmup_start_date: str | None = None,
     adjustment: str | None = None,
 ) -> str:
-    """Fetch OHLCV market data for stocks, crypto, or mixed symbols.
+    """Fetch OHLCV market data for US and Canada equity symbols.
 
     Supported sources:
-    - "yfinance" / "yahoo": HK/US/Canada equities (free, e.g. AAPL.US,
-      700.HK, TD.TO, PNG.V)
-    - "okx": cryptocurrency (free, e.g. BTC-USDT, ETH-USDT)
-    - "tushare": China A-shares (requires TUSHARE_TOKEN, e.g. 000001.SZ)
-    - "baostock": China A-shares via TCP protocol, bypasses HTTP CDN blocks (e.g. 000001.SZ, 601595.SH)
-    - "tencent": China A-shares via Tencent Finance API (e.g. 000001.SZ, 601595.SH)
-    - "akshare": A-shares, US, HK, futures, forex (free, e.g. 000001.SZ, AAPL.US)
-    - "ccxt": crypto from 100+ exchanges (free, e.g. BTC/USDT)
-    - "mt5": forex/metals from a local MetaTrader 5 terminal (Windows; e.g. EUR/USD, XAUUSD.FX)
+    - "yfinance" / "yahoo": US/Canada equities (free, e.g. AAPL.US, TD.TO, PNG.V)
+    - "eastmoney" / "sina" / "stooq": free US/Canada quote fallbacks
+    - "tiingo" / "fmp" / "alphavantage" / "finnhub": key-gated US sources
+    - "local": the user's own local dataset (``local:<symbol>``)
     - "auto": auto-detect based on symbol format (with fallback)
 
     Args:
@@ -2098,11 +2135,11 @@ def get_market_data(
             Returned rows include this prefix; start_date remains the analysis start.
         adjustment: Omit for each source's default price caliber; "raw" returns
             only unadjusted (不复权) bars from sources that can serve them, else an error.
-        codes: List of symbols (e.g. ["AAPL.US", "TD.TO", "BTC-USDT", "000001.SZ"]).
+        codes: List of symbols (e.g. ["AAPL.US", "MSFT.US", "TD.TO"]).
         start_date: Start date (YYYY-MM-DD).
         end_date: End date (YYYY-MM-DD).
         source: Data source. Prefer ``auto``; ``yahoo``/``yfinance`` serve
-            Canada, US, and HK equities.
+            US and Canada equities.
         interval: Bar size (1m/5m/15m/30m/1H/4H/1D/1W/1M, default "1D"; 1W and 1M are built from daily bars).
         max_rows: Per-symbol row cap (default 250) so the response stays
             within the MCP token budget. A symbol exceeding it returns an
@@ -2110,20 +2147,20 @@ def get_market_data(
             plus truncation metadata. Set max_rows=0 for all rows
             (unbounded, legacy behavior).
 
-    Volume units: the ``volume`` column unit is source- and market-dependent
-    (A-share sources report board lots of 100 shares; HK/US sources report
-    single shares). Each symbol's ``_provenance.volume_unit`` states the unit
-    of the returned rows ("lots" / "shares"; null = source undeclared) — read
-    it before interpreting or comparing volume values across symbols/sources.
+    Volume units: the ``volume`` column unit is source-dependent (US sources
+    report single shares; an undeclared source reports null). Each symbol's
+    ``_provenance.volume_unit`` states the unit of the returned rows
+    ("lots" / "shares"; null = source undeclared) — read it before
+    interpreting or comparing volume values across symbols/sources.
 
     Price caliber: which source served a symbol decides what its prices mean
     (some adjust for splits and dividends, others serve raw quotes). Each
     symbol's ``_provenance.adjustment`` states the caliber ("raw" / "split" /
     "split_dividend" / "split_dividend_additive" / "na" / "unknown") — read it
     before comparing price levels across symbols. Note that
-    ``split_dividend_additive`` (the A-share qfq of Tencent, Eastmoney and AKShare) adjusts dividends by
-    shifting the price level rather than scaling it, so it is not on the same
-    scale as ``split_dividend`` even though both account for dividends.
+    ``split_dividend_additive`` adjusts dividends by shifting the price level
+    rather than scaling it, so it is not on the same scale as
+    ``split_dividend`` even though both account for dividends.
     """
     registry = _get_registry()
     return registry.execute(
@@ -2154,12 +2191,11 @@ def get_market_data(
 # Each wrapper delegates to the auto-discovered local registry, exactly like
 # factor_analysis / pattern_recognition above. The registry returns a clean
 # JSON error envelope when a key-gated tool (get_macro_series needs
-# FRED_API_KEY, the qveris_*
-# tools need QVeris paid routing: QVERIS_API_KEY + paid mode) is absent — see
+# FRED_API_KEY) is absent — see
 # ``_execute_key_gated`` below, which honours that contract even though the
 # tool is excluded from the registry by ``check_available()``. Every tool below
 # is read-only or research-only data — no order/trading tool is ever surfaced
-# via MCP (qveris_execute spends QVeris credits on data calls, never orders).
+# via MCP.
 # ---------------------------------------------------------------------------
 
 
@@ -2169,8 +2205,7 @@ def get_market_data(
 # answer with a generic "Tool not found". That contradicts the documented
 # contract above (a clean, env-var-named error). For these tools we therefore
 # fall through to the tool's own ``execute()`` — whose missing-key envelope
-# names the exact env var (``FRED_API_KEY``), or the missing QVeris
-# paid-routing setup (``QVERIS_API_KEY`` + paid mode).
+# names the exact env var (``FRED_API_KEY``).
 def _key_gated_tool_classes() -> dict[str, Any]:
     """Return the {tool_name: tool_class} map for key-gated MCP tools.
 
@@ -2181,33 +2216,23 @@ def _key_gated_tool_classes() -> dict[str, Any]:
         Mapping of MCP tool name to its ``BaseTool`` subclass.
     """
     from src.tools.fred_macro_tool import FredMacroTool
-    from src.tools.qveris_tool import (
-        QVerisExecuteTool,
-        QVerisInspectTool,
-        QVerisSearchTool,
-    )
 
     return {
         "get_macro_series": FredMacroTool,
-        "qveris_search": QVerisSearchTool,
-        "qveris_inspect": QVerisInspectTool,
-        "qveris_execute": QVerisExecuteTool,
     }
 
 
 def _execute_key_gated(name: str, params: dict[str, Any]) -> str:
     """Run a key-gated MCP tool, preserving its env-var-named error.
 
-    Prefers the auto-discovered registry (present when the API key is set and,
-    for the qveris_* tools, paid mode is on). When the gating is absent the
-    tool is excluded from the registry, so we invoke its concrete ``execute()``
-    directly to surface the documented missing-key error that names the exact
-    env var — or the missing QVeris paid routing — never a generic "Tool not
+    Prefers the auto-discovered registry (present when the API key is set).
+    When the gating is absent the tool is excluded from the registry, so we
+    invoke its concrete ``execute()`` directly to surface the documented
+    missing-key error that names the exact env var — never a generic "Tool not
     found".
 
     Args:
-        name: MCP tool name (``get_macro_series``, ``qveris_search``,
-            ``qveris_inspect`` or ``qveris_execute``).
+        name: MCP tool name (``get_macro_series``).
         params: Keyword arguments forwarded to the tool.
 
     Returns:
@@ -2230,13 +2255,13 @@ def _execute_key_gated(name: str, params: dict[str, Any]) -> str:
 def get_fund_flow(codes: _lenient_str_list, period: str = "daily", days: int = 30) -> str:
     """Fetch order-bucket net capital inflow (main/super-large/large/medium/small).
 
-    Markets: A-share (.SH/.SZ/.BJ), Hong Kong (.HK) and US (.US). Use this to
+    Markets: US (.US). Use this to
     gauge whether large/main-force money is flowing in or out, as daily history
     or the current session's per-minute line. One unresolvable symbol is
     reported per-symbol and does not abort the batch.
 
     Args:
-        codes: Symbols with market suffix, e.g. ["600519.SH", "00700.HK"].
+        codes: Symbols with market suffix, e.g. ["AAPL.US", "MSFT.US"].
         period: "daily" (daily net-inflow history) or "min" (per-minute line).
         days: For period="daily", number of most-recent daily bars to keep.
     """
@@ -2248,13 +2273,12 @@ def get_fund_flow(codes: _lenient_str_list, period: str = "daily", days: int = 3
 def get_stock_news(code: str | None = None, scope: str = "stock", limit: int = 20) -> str:
     """Fetch recent financial news headlines, read-only and no auth.
 
-    Markets: China A-share (SH/SZ/BJ) headlines from Eastmoney; US (.US) and
-    Hong Kong (.HK) related-instrument matches from Yahoo Finance. Use scope
+    Markets: US (.US) headlines from Yahoo Finance. Use scope
     "stock" with a ``code`` for one security's headlines, or scope "global"
-    (no code) for broad China-market finance news.
+    (no code) for broad market finance news.
 
     Args:
-        code: Symbol whose news to fetch (e.g. "600519.SH", "AAPL.US").
+        code: Symbol whose news to fetch (e.g. "AAPL.US").
             Required when scope="stock"; ignored when scope="global".
         scope: "stock" (default) or "global".
         limit: Maximum number of headlines to return.
@@ -2273,6 +2297,8 @@ def get_sec_filings(
     metric: str | None = None,
     limit: int = 20,
     offset: int = 0,
+    accession_number: str | None = None,
+    item: str | None = None,
 ) -> str:
     """Fetch U.S. SEC EDGAR filings or reported XBRL financials for a company.
 
@@ -2285,17 +2311,21 @@ def get_sec_filings(
         ticker: U.S. equity ticker, case-insensitive (e.g. "AAPL").
         form: Optional SEC form type filter (e.g. "10-K", "10-Q", "8-K").
         metric: Optional XBRL us-gaap concept name (e.g. "Revenues").
-        limit: Maximum number of most-recent filings and metric points to return.
-        offset: Index of the first filing to return, newest first; defaults
-            to 0. Results are returned whole and only as many as fit one
-            response — read paging.total and paging.next_offset and call
-            again with that offset to continue.
+        limit: Maximum filings or metric points, or up to four passages per document page.
+        offset: Zero-based index in the filing list or in the selected document's
+            passages. Follow paging.next_offset with the same accession and item.
+        accession_number: Select one recent filing and read citable HTML excerpts.
+        item: Within the selected filing, read a specific SEC item such as "1A".
     """
     params: dict[str, Any] = {"ticker": ticker, "limit": limit, "offset": offset}
     if form:
         params["form"] = form
     if metric:
         params["metric"] = metric
+    if accession_number is not None:
+        params["accession_number"] = accession_number
+    if item is not None:
+        params["item"] = item
     registry = _get_registry()
     return registry.execute("get_sec_filings", params)
 
@@ -2304,12 +2334,12 @@ def get_sec_filings(
 def get_financial_statements(code: str, statement: str = "indicators", period: str = "annual", offset: int = 0) -> str:
     """Fetch a stock's financial statements or key per-period indicators.
 
-    Markets: A-share (.SH/.SZ/.BJ, via Sina), US (.US) and Hong Kong (.HK, via
-    Eastmoney). Reports come back newest-first as flat per-period rows. Use this
-    to read fundamentals before building a valuation or screen.
+    Markets: US (.US, via SEC EDGAR XBRL). Reports come back newest-first as
+    flat per-period rows. Use this to read fundamentals before building a
+    valuation or screen.
 
     Args:
-        code: Single symbol with a market suffix (e.g. "600519.SH", "AAPL.US").
+        code: Single U.S. symbol (e.g. "AAPL.US").
         statement: "balance", "income", "cashflow", or "indicators".
         period: "annual" or "quarter".
         offset: Index of the first period to return, newest first; defaults
@@ -2398,11 +2428,10 @@ def screen_market(market: str, sort_by: str = "change_pct", top_n: int = 30) -> 
     """Screen a market's listed instruments and rank the top names by a metric.
 
     Use this to find today's biggest movers or most-actively-traded names
-    without fetching every symbol. Markets: A-share ("a"), US ("us"), Hong
-    Kong ("hk").
+    without fetching every symbol. Markets: US ("us").
 
     Args:
-        market: Market universe: "a", "us", or "hk".
+        market: Market universe: "us".
         sort_by: Ranking metric (descending): "change_pct", "volume",
             "amount", or "turnover".
         top_n: Number of top-ranked instruments to return.
@@ -2416,13 +2445,13 @@ def search_symbol(query: str, limit: int = 10, refresh: bool = False) -> str:
     """Resolve a company name or ticker fragment to candidate trading symbols.
 
     Returns candidates with their market in the project's symbol convention
-    (A-shares 600519.SH, Hong Kong 00700.HK, U.S. AAPL.US, Canada TD.TO/PNG.V,
-    plus crypto/index/FX from Yahoo). Searches Eastmoney and Yahoo and, for U.S.
-    equities, attaches the SEC CIK. Use this to turn an ambiguous name into a
-    concrete symbol before calling get_market_data or get_sec_filings.
+    (U.S. AAPL.US, Canada TD.TO/PNG.V, plus index symbols from Yahoo). Searches
+    Eastmoney and Yahoo and, for U.S. equities, attaches the SEC CIK. Use this
+    to turn an ambiguous name into a concrete symbol before calling
+    get_market_data or get_sec_filings.
 
     Args:
-        query: Free-text company name or ticker fragment (Chinese or English).
+        query: Free-text company name or ticker fragment (English).
         limit: Maximum number of merged candidates to return.
         refresh: Request resolver verification instead of session identity reuse.
     """
@@ -2463,99 +2492,6 @@ def get_macro_series(
     if end_date:
         params["end_date"] = end_date
     return _execute_key_gated("get_macro_series", params)
-
-@mcp.tool
-def qveris_search(query: str, limit: int = 20, session_id: str | None = None) -> str:
-    """Search the QVeris premium data/tool marketplace for capabilities.
-
-    Discovery is free. Returns candidate tools with ``tool_id``, ``provider``,
-    ``parameters``, ``expected_cost`` and ``stats.success_rate``; choose by
-    expected cost and success rate before any paid execute. Requires QVeris
-    paid routing (``QVERIS_API_KEY`` and paid mode via ``vibe-trading data
-    mode paid`` or Settings -> QVeris) — without it the tool returns a
-    not-available error.
-
-    Args:
-        query: Capability search query, e.g. "US listed options chain implied
-            volatility Greeks AAPL".
-        limit: Maximum candidates to return.
-        session_id: Optional QVeris session id linking follow-up calls.
-    """
-    params: dict[str, Any] = {"query": query, "limit": limit}
-    if session_id:
-        params["session_id"] = session_id
-    return _execute_key_gated("qveris_search", params)
-
-
-@mcp.tool
-def qveris_inspect(
-    tool_ids: list[str],
-    search_id: str | None = None,
-    session_id: str | None = None,
-) -> str:
-    """Inspect full parameter schemas of QVeris tools before executing them.
-
-    Fetches the complete descriptors for one or more ``tool_ids`` returned by
-    ``qveris_search``. Inspection is free: verify required parameters, enum
-    values, date formats and output shape before a paid call. Requires QVeris
-    paid routing (``QVERIS_API_KEY`` and paid mode via ``vibe-trading data
-    mode paid`` or Settings -> QVeris) — without it the tool returns a
-    not-available error.
-
-    Args:
-        tool_ids: QVeris tool ids taken from ``qveris_search`` results.
-        search_id: Optional search id from the ``qveris_search`` response.
-        session_id: Optional QVeris session id linking follow-up calls.
-    """
-    params: dict[str, Any] = {"tool_ids": tool_ids}
-    if search_id:
-        params["search_id"] = search_id
-    if session_id:
-        params["session_id"] = session_id
-    return _execute_key_gated("qveris_inspect", params)
-
-
-@mcp.tool
-def qveris_execute(
-    tool_id: str,
-    parameters: dict[str, Any],
-    search_id: str | None = None,
-    session_id: str | None = None,
-    model: str | None = None,
-    max_response_size: int = 20480,
-) -> str:
-    """Execute one QVeris capability after discovery and inspection.
-
-    Runs the ``tool_id`` selected via ``qveris_search`` / ``qveris_inspect``.
-    MAY BE BILLABLE — provider calls are charged by QVeris when billable
-    (failed or empty calls are not charged), and the tool enforces the local
-    per-session credit budget before sending the request; the result preserves
-    ``cost`` and ``remaining_credits``. Research/data execution only — it
-    never places orders. Requires QVeris paid routing (``QVERIS_API_KEY`` and
-    paid mode via ``vibe-trading data mode paid`` or Settings -> QVeris) —
-    without it the tool returns a not-available error.
-
-    Args:
-        tool_id: QVeris tool id to execute.
-        parameters: Provider call parameters matching the inspected schema.
-        search_id: Optional search id from the ``qveris_search`` response.
-        session_id: Optional QVeris session id used for budget accounting.
-        model: Optional provider model override.
-        max_response_size: Provider response truncation budget (default
-            20480; -1 disables truncation).
-    """
-    params: dict[str, Any] = {
-        "tool_id": tool_id,
-        "parameters": parameters,
-        "max_response_size": max_response_size,
-    }
-    if search_id:
-        params["search_id"] = search_id
-    if session_id:
-        params["session_id"] = session_id
-    if model:
-        params["model"] = model
-    return _execute_key_gated("qveris_execute", params)
 
 
 # ---------------------------------------------------------------------------
@@ -3061,7 +2997,7 @@ def analyze_trade_journal(
         file_path: Absolute path to the uploaded CSV/Excel file.
         analysis_type: "full" | "profile" | "behavior" | "strategy".
         filter_expr: Optional filter (e.g. "2026-01 to 2026-03",
-                     "symbol=600519.SH", "market=china_a").
+                     "symbol=AAPL.US", "market=ca").
     """
     registry = _get_registry()
     return registry.execute(
@@ -3116,12 +3052,11 @@ def run_shadow_backtest(
     markets: _lenient_str_list_opt = None,
     journal_path: str = "",
 ) -> str:
-    """Run a multi-market backtest (A股/港股/美股/crypto) on a Shadow Account
-    profile and compute delta-PnL attribution vs the user's realized trades.
+    """Run a US/Canada backtest on a Shadow Account profile and compute
+    delta-PnL attribution vs the user's realized trades.
 
-    Markets are backtested per settlement currency (CNY / HKD / USD pools;
-    us + crypto share the USD pool); the headline PnL uses the profile's
-    source-market currency.
+    Markets are backtested per settlement currency (USD and CAD pools); the
+    headline PnL uses the profile's source-market currency.
 
     Requires `extract_shadow_strategy` to have run first.
 
@@ -3129,7 +3064,7 @@ def run_shadow_backtest(
         shadow_id: ID returned by extract_shadow_strategy.
         window_start: ISO date, default today-1y.
         window_end: ISO date, default today.
-        markets: Subset of ["china_a", "hk", "us", "crypto"], default all four.
+        markets: Subset of ["us", "ca"], default both.
         journal_path: Original journal path (enables attribution), optional.
     """
     registry = _get_registry()

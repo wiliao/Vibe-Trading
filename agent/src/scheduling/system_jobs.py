@@ -240,11 +240,12 @@ class SystemJobSpec:
 # Production spec surface
 # ---------------------------------------------------------------------------
 
-#: The production specs (memory consolidation). Each job is ONE literal here
-#: plus ONE registry entry in ``registry.py``'s ``_INTERNAL_CALLABLES`` block;
-#: ensure_system_jobs, the guards and the lifespan wiring consume this tuple
-#: generically. The predicate lives in the DOMAIN module
-#: (src.memory.consolidation) so THIS module keeps reading zero env. A valid
+#: The production specs (memory consolidation). Each job is ONE
+#: literal here plus ONE registry entry in ``registry.py``'s
+#: ``_INTERNAL_CALLABLES`` block; ensure_system_jobs, the guards and the
+#: lifespan wiring consume this tuple generically. Predicates and schedule
+#: derivation live in the DOMAIN module (src.memory.consolidation) so THIS
+#: module keeps reading zero env. A valid
 #: edited schedule/timezone on a seeded row is trusted per the local-trust
 #: boundary.
 _SYSTEM_JOB_SPECS: tuple[SystemJobSpec, ...] = (

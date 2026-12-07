@@ -42,6 +42,8 @@ def test_identity_and_search_know_the_market(market: str) -> None:
     assert _from_yahoo_symbol(yahoo_symbol, {"quoteType": "EQUITY"}) == (symbol, label)
 
 
-# Taiwan codes are numeric, and ETFs can end in a letter (00400A.TW), so the
-# letter-first suffix branch cannot see them. TPEx (.TWO) is the second venue,
-# and .TWO must not scan as a .TW match with a stray "O".
+# Removed markets (Taiwan .TW/.TWO numeric and lettered ETF codes, HK, India,
+# Korea, UK, Vietnam, the Americas, Europe) have no rows here: their suffixes
+# are not scanned, given a venue, or priced by this build, so upstream's
+# per-market parity cases do not apply. The parity contract above is driven by
+# ``_MARKET_CURRENCY``, which the US/CA build trims to us_equity/ca_equity.

@@ -42,12 +42,12 @@ def _normalize_symbol(code: str, market: str) -> str:
     Returns:
         The canonical symbol the market's loaders expect.
     """
-    cleaned = code.strip()
+    cleaned = code.strip().upper()
     # Anything already exchange-qualified passes through as-is.
     if "." in cleaned:
         return cleaned
     if market == "us_equity":
-        return f"{cleaned.upper()}.US"
+        return f"{cleaned}.US"
     return cleaned
 
 

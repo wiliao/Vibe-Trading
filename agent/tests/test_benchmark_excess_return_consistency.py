@@ -117,7 +117,7 @@ def test_excess_return_unaffected_when_no_external_benchmark(tmp_path):
         index=dates,
     )
     config = {
-        "codes": ["000002.SZ", "AAPL.US"],
+        "codes": ["MSFT.US", "AAPL.US"],
         "start_date": str(dates[0].date()),
         "end_date": str(dates[-1].date()),
         "source": "yahoo",

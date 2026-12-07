@@ -20,6 +20,7 @@ from typing import List, Optional
 
 from src.config.paths import get_runtime_root
 
+from src.memory import KANA_HANGUL
 logger = logging.getLogger(__name__)
 
 _DEFAULT_DB_PATH = get_runtime_root() / "memory_index.db"
@@ -579,7 +580,11 @@ class MemorySearchIndex:
 
         # Walk through pre-extracted raw tokens
         raw_tokens = re.findall(
-            r"[a-zA-Z0-9_]{2,}|[\u4e00-\u9fff\u3400-\u4dbf]", query
+            r"[a-zA-Z0-9_]{2,}"
+            r"|[\u0400-\u04ff\u0e00-\u0e7f\u0620-\u064a\u05d0-\u05ea]{2,}"
+            rf"|[{KANA_HANGUL}]+"
+            r"|[\u4e00-\u9fff\u3400-\u4dbf]",
+            query,
         )
         for tok in raw_tokens:
             if len(tok) == 1 and _is_cjk_char(tok):

@@ -311,7 +311,7 @@ _PRESET_KEYWORDS: list[tuple[str, list[str], float]] = [
 # Market labels used in YAML templates (English, compatible with {market} placeholders).
 _MARKET_PATTERNS: list[tuple[str, list[str]]] = [
     ("US", ["美股", "纳斯达克", "标普", "道琼斯", r"S&P", r"\.US\b"]),
-    ("Canada", ["加拿大", "多伦多", r"TSX", r"\.TO\b", r"\.V\b"]),
+    ("Canada", ["加拿大", "多伦多", r"\bTSX\b", r"\.TO\b", r"\.V\b", r"\bCanad(?:a|ian)\b"]),
 ]
 
 # Risk tolerance for global_allocation_committee (English).
@@ -595,6 +595,10 @@ def _build_variables(preset_name: str, prompt: str) -> dict[str, str]:
 
     # Preset-specific variable sets (see agent/src/swarm/presets/*.yaml).
     builders: dict[str, dict[str, str]] = {
+        # The research preset takes its stage requests as explicit variables;
+        # copying the whole request into each stage would duplicate the work
+        # the preset separates.
+        "research": {},
         "global_allocation_committee": {"goal": g, "risk_tolerance": risk},
         "equity_research_team": {"market": market, "goal": g},
         "quant_strategy_desk": {"market": market, "goal": g},

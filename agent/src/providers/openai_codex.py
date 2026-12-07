@@ -669,7 +669,14 @@ def _message_chunks_from_events(events: Iterable[dict[str, Any]]) -> Iterable[Co
         elif event_type in {"response.completed", "response.incomplete"}:
             response = event.get("response") or {}
             status = "incomplete" if event_type == "response.incomplete" else response.get("status")
-            response_metadata = {"finish_reason": _map_finish_reason(status)}
+            response_metadata: dict[str, Any] = {"finish_reason": _map_finish_reason(status)}
+            if status == "incomplete":
+                # ``incomplete`` alone means "hit the token cap"; the reason
+                # distinguishes a content-filter stop from a truncated answer.
+                response_metadata["status"] = "incomplete"
+                details = response.get("incomplete_details")
+                if isinstance(details, dict):
+                    response_metadata["incomplete_details"] = details
             model = response.get("model")
             if isinstance(model, str) and model.strip():
                 response_metadata["model_name"] = model.strip()

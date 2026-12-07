@@ -110,8 +110,13 @@ def _extract_series(
 
 
 def _extract_close_series(payload: Any) -> pd.Series | None:
-    """Extract the close-price series from a loader payload."""
-    return _extract_series(payload, _CLOSE_KEYS)
+    """Extract the close-price series from a loader payload.
+
+    A dated bar whose close is missing stays in the series as NaN: dropping it
+    would slide an older bar into "latest" and make a gap look like a shorter
+    history to the indicator math.
+    """
+    return _extract_series(payload, _CLOSE_KEYS, keep_missing=True)
 
 
 def _extract_volume_series(payload: Any) -> pd.Series | None:
@@ -158,10 +163,15 @@ def _dataset_fingerprint(
 
 
 def _compute_sma(close: pd.Series, period: int) -> float | None:
-    """Simple moving average over the last *period* bars."""
-    if len(close) < period:
+    """Simple moving average over the last *period* observed closes.
+
+    A dated bar whose close is missing does not count toward the window, so a
+    gap shortens the history instead of poisoning the average.
+    """
+    observed = close.dropna()
+    if len(observed) < period:
         return None
-    return float(close.iloc[-period:].mean())
+    return float(observed.iloc[-period:].mean())
 
 
 def _compute_ema(close: pd.Series, period: int) -> float | None:
@@ -182,15 +192,15 @@ def _compute_rsi(close: pd.Series, period: int = _RSI_PERIOD) -> float | None:
     """
     if len(close) < period + 1:
         return None
-    delta = close.diff()
-    gain = delta.clip(lower=0)
-    loss = (-delta).clip(lower=0)
-    avg_gain = gain.ewm(alpha=1 / period, min_periods=period).mean().iloc[-1]
-    avg_loss = loss.ewm(alpha=1 / period, min_periods=period).mean().iloc[-1]
-    if avg_loss == 0:
-        return 100.0
-    rs = avg_gain / avg_loss
-    return float(100.0 - (100.0 / (1.0 + rs)))
+    from src.shadow_account.indicators import compute_rsi as _wilder_rsi
+
+    # A fully observed flat series has no downward pressure, so RSI is 100; a
+    # series with a gap keeps the shared module's undefined (NaN) convention.
+    flat = 100.0 if bool(close.notna().all()) else float("nan")
+    value = _wilder_rsi(close, period=period, flat_value=flat).iloc[-1]
+    if pd.isna(value):
+        return None
+    return float(value)
 
 
 def _round_keeping_precision(value: float, min_decimals: int, reference: float | None = None) -> float:
@@ -252,9 +262,13 @@ def _compute_bollinger(
     if len(close) < period:
         return None
     sma = close.rolling(window=period).mean()
-    std = close.rolling(window=period).std()
+    std = close.rolling(window=period).std(ddof=0)
     middle = float(sma.iloc[-1])
     spread = num_std * float(std.iloc[-1])
+    if not math.isfinite(middle) or not math.isfinite(spread):
+        # A missing close inside the trailing window leaves the bands undefined
+        # rather than reporting NaN bounds as bands.
+        return None
     return {
         "upper": _round_keeping_precision(middle + spread, 2, reference=middle),
         "middle": _round_keeping_precision(middle, 2, reference=middle),
@@ -429,10 +443,11 @@ class TechnicalIndicatorTool(BaseTool):
             indicators[f"sma_{period}"] = _compute_sma(close, period)
         indicators[f"ema_{_EMA_PERIOD}"] = _compute_ema(close, _EMA_PERIOD)
 
-        latest_close = float(close.iloc[-1]) if len(close) > 0 else None
+        valid = close.dropna()
+        latest_close = float(valid.iloc[-1]) if len(valid) > 0 else None
         latest_date = (
-            str(close.index[-1])[:10]
-            if isinstance(close.index, pd.DatetimeIndex) and len(close) > 0
+            str(valid.index[-1])[:10]
+            if isinstance(valid.index, pd.DatetimeIndex) and len(valid) > 0
             else None
         )
 
@@ -446,7 +461,7 @@ class TechnicalIndicatorTool(BaseTool):
                 "read_identity": {
                     "mode": "pinned_boundary" if end_date_raw else "latest_boundary",
                     "requested_end_date": end_date,
-                    "bar_count": len(close),
+                    "bar_count": int(close.notna().sum()),
                     "dataset_fingerprint": _dataset_fingerprint(
                         close, volume, interval
                     ),

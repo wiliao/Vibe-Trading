@@ -129,6 +129,10 @@ def sync_translated_overview(text: str) -> str:
     end = "<!-- END GENERATED broker-overview -->"
     before, start, rest = text.partition(begin)
     block, stop, after = rest.partition(end)
+    if begin not in text and end not in text:
+        # A locale may legitimately predate the generated overview block; there
+        # is nothing to refresh in that case.
+        return text
     header = block.strip().splitlines()[:2]
     if text.count(begin) != 1 or text.count(end) != 1 or not stop:
         raise ValueError("Expected one ordered pair of broker overview markers")

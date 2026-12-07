@@ -248,7 +248,7 @@ def _normalize_frame(frame: pd.DataFrame, requested_interval: str) -> pd.DataFra
 
 @register
 class DataLoader:
-    """Fetch global-equity and crypto bars from Yahoo Finance via yfinance."""
+    """Fetch US and Canada equity bars from Yahoo Finance via yfinance."""
 
     name = "yfinance"
     markets = {

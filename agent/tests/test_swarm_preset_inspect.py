@@ -69,6 +69,7 @@ def test_all_bundled_presets_pass_runtime_dag_validation() -> None:
     from src.swarm.task_store import validate_dag
 
     names = [entry["name"] for entry in presets.list_presets()]
+    # US/CA roster: the fork prunes upstream's region-specific desks.
     assert len(names) == 26
     for name in names:
         validate_dag(presets.build_run_from_preset(name, {}).tasks)

@@ -20,7 +20,7 @@ When the user asks about prebuilt cross-sectional alphas — Qlib 158, Kakushadz
 ## Decision Tree
 
 - "list all momentum alphas" → `alpha_zoo` with `action=list_alphas, theme=momentum`.
-- "show me gtja191_alpha_001" → `alpha_zoo` with `action=get_alpha, alpha_id=gtja191_alpha_001`.
+- "show me alpha101_alpha_001" → `alpha_zoo` with `action=get_alpha, alpha_id=alpha101_alpha_001`.
 - "bench the whole alpha101 zoo on the S&P 500 from 2020 to 2024" → `alpha_bench` with `zoo=alpha101, universe=sp500, period=2020-2024`.
 - "is the registry healthy" → `alpha_zoo` with `action=health` — surfaces `loaded`, `failed`, and per-error reasons.
 - User uploads `my_factor.csv` → `factor_analysis` (zoo tools are for prebuilt alphas only).
@@ -43,7 +43,7 @@ Counts are nominal; check `alpha_zoo action=health` for the live count currently
 - **Universe loaders may not be wired for every market yet.** When `alpha_bench` returns `universe loader for X not yet implemented`, that's the W2 scaffold — the universe is recognised but the data pull lands in W4.
 - **A single instrument cannot be benched.** Cross-sectional IC needs at least two instruments; use the `sp500` universe.
 - **Fundamental factors (`fund:*` columns) need `sp500`.** They use point-in-time SEC US filings. On other universes they are excluded and listed in `universe_excluded`; if every selected alpha needs them, the tool errors before loading data.
-- **S&P 500 results are survivorship-biased** because the universe uses current constituents. Cite `meta.requested_instruments`, `meta.fetched_instruments` and `meta.missing_instruments` with any S&P 500 ranking.
+- **S&P 500 results are survivorship-biased** because the universe uses current constituents. Cite `meta.requested_instruments`, `meta.fetched_instruments`, `meta.missing_instruments` and `meta.data_availability` with any S&P 500 ranking.
 - **Do not expose absolute filesystem paths in agent output.** The bench tool writes to `~/.vibe-trading/reports/` by default; refer to it by that shorthand, not by the resolved absolute path.
 - **`alpha_zoo` is read-only.** `alpha_bench` writes a single HTML file per run — no scratch state elsewhere.
 

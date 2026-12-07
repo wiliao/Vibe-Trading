@@ -190,10 +190,10 @@ suffix; indices keep Yahoo's leading `^`.
 
 ## Ban-Risk & Fallback Notes
 
+- Use the gateway's compatible routes and observed network health; no source is guaranteed immune to blocking.
 - **Eastmoney rate-limits by IP and must be throttled.** Every Eastmoney-backed
-  loader routes through the shared per-host throttle; do not hammer it. On a
-  throttle/timeout, fall back to the next US source in the chain (stooq / sina /
-  yahoo).
+  tool/loader routes through the shared per-host throttle; do not hammer it. On a
+  throttle/timeout, let the gateway apply its compatible fallback/cooldown policy.
 - **Sina / Yahoo also throttle by IP** — same per-host wrapper, same fallback rule.
 - **Key-gated sources need their env key** (`TIINGO_API_KEY`, `FMP_API_KEY`,
   `FINNHUB_API_KEY`, `ALPHAVANTAGE_API_KEY`, `FRED_API_KEY`). If the key is absent

@@ -36,6 +36,7 @@ def test_existing_market_identities_and_minute_routes():
     assert "yahoo" not in router.candidates("AAPL.US", "4H")
 
 
+
 def test_planning_preserves_limits_and_week_boundaries():
     p = router.plan(["AAPL.US"] * 1, "2021-11-14", "2026-11-13", "5m", "auto")
     assert p["chunks"] == 261

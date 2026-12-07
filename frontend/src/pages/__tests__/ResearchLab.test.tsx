@@ -11,7 +11,7 @@ const catalog={runs:[{id:"baseline",codes:["AAPL.US"],start_date:"2026-01-01",en
 beforeEach(()=>{
   Object.values(mock).forEach(fn=>fn.mockReset());history.replaceState(null,"","/");
   mock.getResearchLabCatalog.mockResolvedValue(catalog);
-  mock.startResearchLabJob.mockResolvedValue({id:"job1",action:"factor_audit",status:"completed",result:{kind:"factor_audit",count:1,finding_count:0,rows:[{id:"alpha101_101",minimum_bars:1,policy:"full_window",valid:true}]}});
+  mock.startResearchLabJob.mockResolvedValue({id:"job1",action:"factor_audit",status:"completed",result:{kind:"factor_audit",count:1,finding_count:0,rows:[{id:"gtja191_149",minimum_bars:253,policy:"conditional_sample",valid:true}]}});
 });
 
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
@@ -49,9 +49,9 @@ it("replays actual trace runs and keeps the selected task prompt",async()=>{
 
 it("recovers the job's action and report after reload",async()=>{
   history.replaceState(null,"","/?job=saved");
-  mock.getResearchLabJob.mockResolvedValue({id:"saved",action:"factor_audit",status:"completed",result:{kind:"factor_audit",count:1,finding_count:0,rows:[{id:"alpha101_101",minimum_bars:1,policy:"full_window",valid:true}]}});
+  mock.getResearchLabJob.mockResolvedValue({id:"saved",action:"factor_audit",status:"completed",result:{kind:"factor_audit",count:1,finding_count:0,rows:[{id:"gtja191_149",minimum_bars:253,policy:"conditional_sample",valid:true}]}});
   render(<ResearchLab/>,{wrapper:MemoryRouter});
-  expect(await screen.findByText("alpha101_101")).toBeInTheDocument();
+  expect(await screen.findByText("gtja191_149")).toBeInTheDocument();
   expect(screen.getByRole("tab",{name:"Factor contracts"})).toHaveAttribute("aria-selected","true");
 });
 

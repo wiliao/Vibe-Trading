@@ -114,6 +114,25 @@ def test_connector_account_renders_futu_assets(capsys) -> None:
         assert value in row
 
 
+def test_connector_account_renders_split_cash_and_metadata(capsys) -> None:
+    """#1539: some brokers split the account into ``cash`` and ``metadata`` mappings."""
+    split_account = {
+        "status": "ok",
+        "profile_id": "broker-live-readonly",
+        "cash": {"free": 1000.5, "total": 1500.25, "invested": 499.75, "ppl": 12.5, "blocked": 0.0},
+        "metadata": {"currencyCode": "EUR", "id": 4242},
+    }
+
+    rc = _cmd_connectors._print_connector_account(split_account)
+
+    assert rc == _cmd_common.EXIT_SUCCESS
+    out = capsys.readouterr().out
+    assert "No account summary returned." not in out
+    assert "cash.free" in out and "1000.5" in out
+    assert "cash.total" in out and "1500.25" in out
+    assert "metadata.currencyCode" in out and "EUR" in out
+
+
 def test_connector_account_still_handles_ibkr_summary(capsys) -> None:
     ibkr_account = {
         "status": "ok",

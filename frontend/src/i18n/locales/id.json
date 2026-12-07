@@ -1,6 +1,6 @@
 {
   "app": {
-    "version": "v0.1.18"
+    "version": "v0.1.20"
   },
   "charts": {
     "noPriceData": "Belum ada data harga untuk simbol ini",
@@ -130,8 +130,8 @@
   "runtime": {
     "monitorBadge": "Monitor Runtime",
     "title": "Status Runtime Live / Paper",
-    "subtitlePre": "Status read-only dari",
-    "subtitlePost": ". Halaman ini tidak mengotorisasi connector, menjalankan Runner, menghentikan Runner, mengirim order, membatalkan order, atau mengubah mandat.",
+    "subtitlePre": "Lihat status konektor, mandat perdagangan, dan aktivitas Runner.",
+    "subtitlePost": " Frekuensi keputusan model dan batas pengeluaran dapat diubah saat Runner berhenti.",
     "refresh": "Segarkan",
     "unavailableTitle": "Status runtime tidak tersedia",
     "unavailableHint": "Anggap runtime connector tidak tersedia sampai backend memberikan snapshot status terbaru.",
@@ -171,7 +171,7 @@
     "riskHalted": "risiko dihentikan",
     "riskHaltedDesc": "Penghentian darurat aktif untuk profil ini. Anggap runtime connector berhenti sampai status kembali normal.",
     "riskActive": "runtime aktif",
-    "riskActiveDesc": "Runner aktif dan terdapat mandat yang belum kedaluwarsa. Halaman ini tetap hanya menampilkan status read-only.",
+    "riskActiveDesc": "Runner aktif dan mandat perdagangannya masih berlaku.",
     "riskIdle": "siap tetapi idle",
     "riskIdleDesc": "Otorisasi dan mandat tersedia, tetapi Runner tidak aktif.",
     "riskDormant": "tidak aktif",
@@ -350,7 +350,7 @@
     "unavailable": "Pustaka laporan tidak tersedia",
     "loadError": "Tidak dapat memuat laporan.",
     "emptyTitle": "Belum ada laporan",
-    "emptyBody": "Buat backtest dari Agent, lalu kembali ke sini untuk meninjaunya.",
+    "emptyBody": "Minta asisten riset melakukan backtest, lalu kembali ke sini untuk melihat hasilnya.",
     "noMatchesTitle": "Tidak ada laporan yang cocok",
     "noMatchesBody": "Sesuaikan pencarian, filter status, atau rentang tanggal.",
     "noPrompt": "Tidak ada prompt yang tercatat.",
@@ -532,7 +532,7 @@
     "subtitle": "Konfigurasikan kredensial model dan token sumber data pasar untuk proyek lokal ini.",
     "unavailable": "Pengaturan tidak tersedia",
     "llmSettings": "Pengaturan LLM",
-    "llmSettingsDesc": "Pilih model yang digunakan oleh Agent dan simpan ke file agent/.env lokal proyek.",
+    "llmSettingsDesc": "Pilih model yang digunakan oleh Agent dan simpan ke ~/.vibe-trading/.env.",
     "connection": "Koneksi",
     "model": "Model",
     "useProviderDefaults": "Gunakan pengaturan bawaan provider",
@@ -1112,11 +1112,10 @@
       "noMarkets": "Belum ada sumber data market yang terdaftar.",
       "howItWorksTitle": "Cara kerjanya",
       "howItWorks": "Untuk simbol yang terdeteksi otomatis, sumber dicoba dari atas ke bawah; jika satu sumber gagal, sumber berikutnya akan dicoba. Perubahan langsung berlaku setelah disimpan — tidak perlu restart.",
-      "caliberCaveat": "Catatan Caliber: sumber memiliki basis penyesuaian yang berbeda — misalnya Yahoo menyediakan OHLC mentah (tanpa penyesuaian), sedangkan Eastmoney menyediakan harga yang sudah disesuaikan — sehingga perubahan urutan sumber dapat mengubah hasil backtest.",
+      "caliberCaveat": "Penyesuaian harga dapat berbeda antar sumber. Periksa informasi penyesuaian, asal data, dan peringatan laporan; mengubah urutan sumber dapat mengubah hasil backtest.",
       "markets": {
         "us_equity": "Saham AS",
         "ca_equity": "Saham Kanada",
-        "br_equity": "Saham Brasil",
         "index": "Indeks"
       }
     },
@@ -1462,7 +1461,6 @@
       "assetClass": {
         "us_equity": "Saham AS",
         "ca_equity": "Saham Kanada",
-        "br_equity": "Saham Brasil",
         "other": "Lainnya"
       }
     },
@@ -1798,7 +1796,7 @@
     "dead": "Mati",
     "skipped": "Dilewati",
     "topByIr": "5 teratas berdasarkan IR",
-    "mostReversed": "Paling terbalik",
+    "mostReversed": "Contoh IC terendah",
     "byTheme": "Berdasarkan tema",
     "noRows": "Tidak ada baris.",
     "meanIc": "Rata-rata IC",
@@ -1813,6 +1811,7 @@
     "rankBy": "Urutkan berdasarkan",
     "pickAtLeast2": "Pilih setidaknya 2 alpha.",
     "enterAtLeast2": "Masukkan setidaknya 2 ID alpha berbeda untuk dibandingkan.",
+    "universeNotOffered": "Server tidak menyediakan universe {{universe}}. Pilih universe lain.",
     "winner": "Pemenang",
     "compared": "dibandingkan",
     "rankedBy": "diurutkan berdasarkan",
@@ -1898,7 +1897,7 @@
     "ci": "{{pct}} CI",
     "medianSharpe": "Median Sharpe",
     "probSharpePositive": "P(Sharpe > 0)",
-    "walkForward": "Analisis Walk-Forward",
+    "walkForward": "Konsistensi antarjendela",
     "profitable": "{{profitable}}/{{total}} menguntungkan",
     "walkForwardDesc": "Dibagi menjadi {{n}} window berurutan untuk memeriksa konsistensi performa.",
     "consistency": "Konsistensi",
@@ -2275,7 +2274,7 @@
       "badge": "Read-only lokal · Multi-akun",
       "title": "Portofolio",
       "subtitle": "Satu valuasi untuk semua koneksi read-only yang aktif. Akun yang tidak dapat dibaca akan dilaporkan sebagai error dan tidak disertakan dalam total.",
-      "fxFresh": "USD/CAD {{rate}} · kurs live",
+      "fxFresh": "USD/CAD {{rate}} · kurs referensi",
       "fxCached": "USD/CAD {{rate}} · kurs cache",
       "manageAccounts": "Kelola akun",
       "exportCsv": "Ekspor CSV",
@@ -2505,7 +2504,7 @@
     "evaluationScope": "{{count}} faktor akan dievaluasi pada semesta saham.",
     "checkingData": "Memeriksa kebutuhan data…",
     "ready_public_data": "Memakai data publik. Ketersediaan sebenarnya diperiksa saat dijalankan.",
-    "ready_single_asset": "BTC hanya satu aset; IC lintas aset memerlukan semesta saham. Pilih S&P 500 atau S&P 500.",
+    "ready_single_asset": "{{universe}} hanya satu aset; IC lintas aset memerlukan semesta saham. Pilih salah satu semesta saham.",
     "stage_loading_data": "Memuat semesta dan riwayat harga…",
     "stage_preparing_returns": "Menyiapkan imbal hasil mendatang…",
     "stage_computing": "Menghitung skor faktor…",
@@ -2615,8 +2614,6 @@
     "pricesNote": "Harga adalah perkiraan operator. Gunakan tarif masukan/penulisan cache tertinggi; diskon cache dan panggilan tambahan tidak termasuk.",
     "stopToEdit": "Hentikan runner sebelum mengubah pengaturan."
   },
-  "paper": {},
-  "shannon": {},
   "researchLab": {
     "title": "Laboratorium riset",
     "cost_sensitivity": "Biaya eksekusi",

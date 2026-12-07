@@ -1,5 +1,5 @@
-"""Autopilot run dirs, alpha-bench cache/reports and the gildata code cache
-must follow ``VIBE_TRADING_HOME`` like the rest of the runtime state."""
+"""Autopilot run dirs and alpha-bench cache/reports must follow
+``VIBE_TRADING_HOME`` like the rest of the runtime state."""
 
 from __future__ import annotations
 

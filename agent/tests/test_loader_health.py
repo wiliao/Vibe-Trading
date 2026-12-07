@@ -39,6 +39,15 @@ def test_catalog_covers_every_public_network_loader():
     assert health.coverage_errors() == []
 
 
+def test_retired_stooq_is_excluded_with_reason_not_canaried():
+    """stooq left the canary set when stooq.com began answering every scripted
+    client with a JavaScript bot challenge; it stays visible as an exclusion."""
+    assert "stooq" not in health.CANARY_SYMBOLS
+    reason = health.EXCLUDED_PUBLIC_SOURCES.get("stooq")
+    assert reason and "bot challenge" in reason
+    assert health.coverage_errors() == []
+
+
 def test_new_loader_cannot_silently_disappear(monkeypatch):
     from backtest.loaders.registry import LOADER_REGISTRY
 
@@ -109,7 +118,7 @@ def test_network_error_is_sanitized_and_retried(monkeypatch):
 
     def fetch(self, *args, **kwargs):
         calls.append(args)
-        logging.getLogger("backtest.loaders.tencent_loader").warning("GET https://secret:token@internal.example failed")
+        logging.getLogger("backtest.loaders.sina_loader").warning("GET https://secret:token@internal.example failed")
         raise requests.exceptions.ConnectionError("https://secret:token@internal.example")
 
     monkeypatch.setitem(
@@ -148,6 +157,8 @@ def test_real_child_is_killed_at_deadline():
     "status,coverage,exit_code",
     [
         ("healthy", [], 0),
+        ("region_blocked", [], 0),
+        ("unreachable", [], 1),
         ("unavailable", [], 1),
         ("missing_dependency", [], 1),
         ("healthy", ["unmapped:new"], 1),
@@ -171,6 +182,7 @@ def test_lane_exit_and_report(monkeypatch, tmp_path, status, coverage, exit_code
     "payload,status",
     [
         ('{"status":"healthy","rows":2}', "healthy"),
+        ('{"status":"region_blocked","reason":"http_451_restricted_location"}', "region_blocked"),
         ('{"status":"stale","reason":"last_bar_too_old"}', "stale"),
         ('{"status":"unavailable","reason":"availability_probe_failed"}', "unavailable"),
         ('{"status":"unreachable","reason":"network_error"}', "unreachable"),
@@ -237,31 +249,31 @@ def test_empty_frame_carries_the_loaders_own_reason(monkeypatch):
     """A blocked source must not report as a bare broken loader (#1621 item 2)."""
 
     def fetch(self, codes, start, end, *, interval):
-        logging.getLogger("backtest.loaders.stooq_loader").warning(
-            "stooq is serving an anti-bot challenge page instead of CSV data; "
+        logging.getLogger("backtest.loaders.sina_loader").warning(
+            "sina is serving an anti-bot challenge page instead of CSV data; "
             "treating it as unavailable for the rest of this process."
         )
         return {}
 
-    _stub_loader(monkeypatch, "stooq", fetch=fetch)
-    result = health.probe("stooq", TODAY)
+    _stub_loader(monkeypatch, "sina", fetch=fetch)
+    result = health.probe("sina", TODAY)
     assert result["status"] == "invalid" and result["reason"] == "empty_frame"
     assert result["evidence"] == [
-        "stooq is serving an anti-bot challenge page instead of CSV data; "
+        "sina is serving an anti-bot challenge page instead of CSV data; "
         "treating it as unavailable for the rest of this process."
     ]
 
 
 def test_loader_evidence_is_sanitized(monkeypatch):
     def fetch(self, codes, start, end, *, interval):
-        logging.getLogger("backtest.loaders.stooq_loader").warning(
+        logging.getLogger("backtest.loaders.sina_loader").warning(
             "GET https://api.example.com/v3/klines failed for /home/runner/.cache/vibe "
             "with api_key=abc123 from \\\\fileserver\\share"
         )
         return {}
 
-    _stub_loader(monkeypatch, "stooq", fetch=fetch)
-    result = health.probe("stooq", TODAY)
+    _stub_loader(monkeypatch, "sina", fetch=fetch)
+    result = health.probe("sina", TODAY)
     report = json.dumps(result)
     assert "evidence" not in result
     assert (
@@ -275,13 +287,13 @@ def test_a_loader_that_logs_then_raises_still_reports_its_reason(monkeypatch):
     """The generic handler path must keep the row (and the reason) alive."""
 
     def fetch(self, codes, start, end, *, interval):
-        logging.getLogger("backtest.loaders.stooq_loader").warning("stooq returned an unparsable body")
+        logging.getLogger("backtest.loaders.sina_loader").warning("sina returned an unparsable body")
         raise ValueError("boom")
 
-    _stub_loader(monkeypatch, "stooq", fetch=fetch)
-    result = health.probe("stooq", TODAY)
+    _stub_loader(monkeypatch, "sina", fetch=fetch)
+    result = health.probe("sina", TODAY)
     assert result["status"] == "error" and result["reason"] == "fetch_failed" and result["attempts"] == 2
-    assert result["evidence"] == ["stooq returned an unparsable body"]
+    assert result["evidence"] == ["sina returned an unparsable body"]
 
 
 def test_sanitizer_keeps_market_slashes_but_omits_filesystem_paths():
@@ -338,14 +350,14 @@ def test_sanitizer_drops_a_body_it_cannot_classify():
 
 def test_evidence_is_capped_and_deduplicated(monkeypatch):
     def fetch(self, codes, start, end, *, interval):
-        logger = logging.getLogger("backtest.loaders.stooq_loader")
+        logger = logging.getLogger("backtest.loaders.sina_loader")
         for index in range(5):
             logger.warning("attempt %s failed", index)
         logger.warning("attempt 0 failed")
         return {}
 
-    _stub_loader(monkeypatch, "stooq", fetch=fetch)
-    evidence = health.probe("stooq", TODAY)["evidence"]
+    _stub_loader(monkeypatch, "sina", fetch=fetch)
+    evidence = health.probe("sina", TODAY)["evidence"]
     assert evidence == ["attempt 0 failed", "attempt 1 failed", "attempt 2 failed"]
     assert len(evidence) == health.MAX_EVIDENCE
 
@@ -354,13 +366,13 @@ def test_healthy_probe_carries_no_evidence_even_when_the_loader_warns(monkeypatc
     """A warning during a fetch that then succeeds is not a reason for the row."""
 
     def fetch(self, codes, start, end, *, interval):
-        logging.getLogger("backtest.loaders.stooq_loader").warning(
-            "stooq served a header-only page, retrying the next mirror"
+        logging.getLogger("backtest.loaders.sina_loader").warning(
+            "sina served a header-only page, retrying the next mirror"
         )
         return {codes[0]: frame()}
 
-    _stub_loader(monkeypatch, "stooq", fetch=fetch)
-    result = health.probe("stooq", TODAY)
+    _stub_loader(monkeypatch, "sina", fetch=fetch)
+    result = health.probe("sina", TODAY)
     assert result["status"] == "healthy" and result["attempts"] == 1
     assert "evidence" not in result
 
@@ -377,8 +389,8 @@ def test_another_loggers_warning_is_not_evidence(monkeypatch):
         logging.getLogger("urllib3.connectionpool").warning("Retrying after connection break")
         return {}
 
-    _stub_loader(monkeypatch, "stooq", fetch=fetch)
-    assert "evidence" not in health.probe("stooq", TODAY)
+    _stub_loader(monkeypatch, "sina", fetch=fetch)
+    assert "evidence" not in health.probe("sina", TODAY)
 
 
 def test_evidence_survives_the_parent_report(monkeypatch):
@@ -387,7 +399,7 @@ def test_evidence_survives_the_parent_report(monkeypatch):
 
     payload = (
         '{"status":"invalid","reason":"empty_frame","attempts":2,'
-        '"evidence":["stooq is serving an anti-bot challenge page instead of CSV data"]}'
+        '"evidence":["sina is serving an anti-bot challenge page instead of CSV data"]}'
     )
 
     def child(command, **kwargs):
@@ -395,13 +407,13 @@ def test_evidence_survives_the_parent_report(monkeypatch):
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(health.subprocess, "run", child)
-    assert health.run_source("stooq", TODAY, 1) == {
-        "source": "stooq",
+    assert health.run_source("sina", TODAY, 1) == {
+        "source": "sina",
         "symbol": "AAPL.US",
         "status": "invalid",
         "reason": "empty_frame",
         "attempts": 2,
-        "evidence": ["stooq is serving an anti-bot challenge page instead of CSV data"],
+        "evidence": ["sina is serving an anti-bot challenge page instead of CSV data"],
     }
 
 

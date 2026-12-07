@@ -48,11 +48,11 @@ def test_declared_currency_reads_a_non_dict_mapping(monkeypatch, currency):
     assert yfl._declared_currency("RY.TO") == currency
 
 
-@pytest.mark.parametrize("metadata", [_LazyMetadata({}), _LazyMetadata({"currency": ""}), None, "ARS"])
+@pytest.mark.parametrize("metadata", [_LazyMetadata({}), _LazyMetadata({"currency": ""}), None, "CAD"])
 def test_missing_or_unusable_currency_is_still_none(monkeypatch, metadata):
     monkeypatch.setattr(_Ticker, "metadata", metadata)
     monkeypatch.setattr(yfl.yf, "Ticker", _Ticker)
-    assert yfl._declared_currency("YPFD.BA") is None
+    assert yfl._declared_currency("DLR.TO") is None
 
 
 def test_canadian_fetch_succeeds_with_mapping_metadata(monkeypatch):

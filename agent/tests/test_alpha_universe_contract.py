@@ -5,6 +5,10 @@ from unittest.mock import Mock
 
 import pytest
 
+from src.api.alpha_routes import BenchRequest, CompareRequest
+from src.factors import bench_runner, bench_runner_strict
+from src.factors.compare_runner import compare_alphas
+from src.factors.universes.registry import BENCH_UNIVERSES
 from src.tools import alpha_bench_tool
 from src.tools.alpha_bench_tool import AlphaBenchTool, _load_universe_panel
 from src.tools.alpha_compare_tool import AlphaCompareTool
@@ -35,6 +39,19 @@ def test_tool_schema_describes_actual_universe_limits(tool_class: type) -> None:
     assert "btc-usdt" not in description
 
 
+@pytest.mark.parametrize("request_model", [BenchRequest, CompareRequest])
+def test_api_schema_does_not_advertise_a_removed_universe_as_benchable(
+    request_model: type,
+) -> None:
+    # The description names no universe: GET /alpha/readiness is the list, so
+    # the schema cannot advertise a stale or single-asset key as benchable.
+    description = request_model.model_json_schema()["properties"]["universe"]["description"]
+
+    assert "/alpha/readiness" in description
+    for universe in BENCH_UNIVERSES:
+        assert universe not in description
+
+
 def test_alpha_zoo_skill_describes_actual_universe_limits() -> None:
     skill = (
         Path(__file__).parents[1] / "src" / "skills" / "alpha-zoo" / "SKILL.md"
@@ -53,3 +70,19 @@ def test_alpha_zoo_skill_describes_actual_universe_limits() -> None:
         "missing_instruments",
     ):
         assert expected in constraints
+
+
+def test_alpha_bench_internal_docs_point_at_the_universe_registry() -> None:
+    # The docs name the registry instead of copying its keys, so a new
+    # universe does not need four docstring edits to stay accurate.
+    docs = (
+        alpha_bench_tool.__doc__ or "",
+        bench_runner.run_bench.__doc__ or "",
+        bench_runner_strict.run_bench_strict.__doc__ or "",
+        compare_alphas.__doc__ or "",
+    )
+
+    for doc in docs:
+        assert "src.factors.universes.registry.BENCH_UNIVERSES" in doc
+    for stale in ("W2 scaffold", "W4", "not yet implemented"):
+        assert stale not in docs[0]

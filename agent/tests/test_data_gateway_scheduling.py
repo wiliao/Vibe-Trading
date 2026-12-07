@@ -755,14 +755,7 @@ def test_scan_serial_fallback_finishes_without_retries_within_original_deadline(
         })
 
     monkeypatch.setattr(market_data, "fetch_market_data_json", fetch)
-    config = replace(
-        Config(tmp_path),
-        source_timeout=0.35,
-        request_timeout=0.5,
-        source_spacing=0,
-        scan_spacing=0.001,
-        http_batch_symbols=8,
-    )
+    config = replace(Config(tmp_path), source_timeout=0.16, request_timeout=0.18, source_spacing=0, scan_spacing=0.001)
     gateway = MarketDataGateway(config)
     queue = ScanQueue(gateway)
     try:

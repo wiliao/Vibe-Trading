@@ -324,7 +324,7 @@ def test_fetch_auto_us_still_walks_us_chain() -> None:
 
     def resolver(src: str):
         attempts.append(src)
-        if src == "stooq":
+        if src == "sina":
             return _StubLoader
         raise NoAvailableSourceError(f"{src} unavailable in test")
 
@@ -335,7 +335,7 @@ def test_fetch_auto_us_still_walks_us_chain() -> None:
         source="auto",
         loader_resolver=resolver,
     )
-    assert attempts[:2] == ["yahoo", "stooq"]
+    assert attempts[:2] == ["yahoo", "sina"]
     assert "_unresolved" not in out
     assert "AAPL.US" in out
 
@@ -502,8 +502,8 @@ def test_ca_venue_sibling_swaps_suffix_only() -> None:
 
 
 @pytest.fixture()
-def us_equity_stooq_first():
-    """Apply a stooq-first US-equity order override, restore defaults after.
+def us_equity_sina_first():
+    """Apply a sina-first US-equity order override, restore defaults after.
 
     Env is managed manually (not via monkeypatch): the fixture's own teardown
     must scrub the var and refresh BEFORE monkeypatch's later undo, otherwise
@@ -512,7 +512,7 @@ def us_equity_stooq_first():
     from backtest.loaders import registry
 
     os.environ["MARKET_DATA_ORDER_US_EQUITY"] = (
-        "stooq,yahoo,sina,eastmoney,yfinance,tiingo,fmp,finnhub,alphavantage,local"
+        "sina,yahoo,eastmoney,yfinance,tiingo,fmp,finnhub,alphavantage,local"
     )
     registry.refresh_source_order_overrides()
     try:
@@ -523,16 +523,16 @@ def us_equity_stooq_first():
 
 
 def test_fetch_auto_respects_source_order_override_head(
-    us_equity_stooq_first,
+    us_equity_sina_first,
 ) -> None:
-    """auto mode starts at the override's head (stooq), not the default's."""
+    """auto mode starts at the override's head (sina), not the default's."""
     from backtest.loaders.base import NoAvailableSourceError
 
     attempts: list[str] = []
 
     def resolver(src: str):
         attempts.append(src)
-        if src == "stooq":
+        if src == "sina":
             return _StubLoader
         raise NoAvailableSourceError(f"{src} unavailable in test")
 
@@ -543,13 +543,13 @@ def test_fetch_auto_respects_source_order_override_head(
         source="auto",
         loader_resolver=resolver,
     )
-    assert attempts[0] == "stooq"  # default head would be yahoo
+    assert attempts[0] == "sina"  # default head would be yahoo
     assert "_unresolved" not in out
     assert "AAPL.US" in out
 
 
 def test_fetch_explicit_source_stays_src_first_with_override(
-    us_equity_stooq_first,
+    us_equity_sina_first,
 ) -> None:
     """An explicit source= never gets reordered by the market's override."""
     from backtest.loaders.base import NoAvailableSourceError
@@ -575,7 +575,7 @@ def test_fetch_explicit_source_stays_src_first_with_override(
 
 
 def test_fetch_local_prefix_unaffected_by_override(
-    us_equity_stooq_first,
+    us_equity_sina_first,
 ) -> None:
     """local: codes keep the local entry point — no-network sources are
     exempt from reordering."""
@@ -597,7 +597,7 @@ def test_fetch_local_prefix_unaffected_by_override(
 
 
 def test_fetch_chain_provider_hook_wins_over_override(
-    us_equity_stooq_first,
+    us_equity_sina_first,
 ) -> None:
     """The fallback_chain_provider test hook defines the chain; the override
     must not leak its order in."""
@@ -690,7 +690,7 @@ def test_fetch_auto_partial_batch_retries_missing_symbols_down_chain() -> None:
             return {code: pd.DataFrame({"close": [2.0]}, index=idx) for code in codes}
 
     def resolver(src: str):
-        return {"yahoo": _YahooPartialLoader, "stooq": _StooqLoader}[src]
+        return {"yahoo": _YahooPartialLoader, "sina": _StooqLoader}[src]
 
     out = fetch_market_data(
         codes=["AAPL.US", "MSFT.US", "NVDA.US", "AMZN.US", "META.US"],
@@ -705,7 +705,7 @@ def test_fetch_auto_partial_batch_retries_missing_symbols_down_chain() -> None:
     assert "_unresolved" not in out
     assert "MSFT.US" in out
     assert stooq_calls == [["MSFT.US"]]
-    assert prov["MSFT.US"]["source"] == "stooq"
+    assert prov["MSFT.US"]["source"] == "sina"
     assert prov["MSFT.US"]["fallback_used"] is True
     assert prov["AAPL.US"]["source"] == "yahoo"
 
@@ -739,27 +739,3 @@ def test_fetch_auto_full_batch_never_touches_the_next_source() -> None:
     )
     assert stooq_calls == []
     assert "AAPL.US" in out and "NVDA.US" in out
-
-@pytest.mark.parametrize("symbol", ["600519.SH", "00700.HK", "000300.SH"])
-def test_missing_market_quotes_never_cross_the_gildata_boundary(symbol, monkeypatch):
-    from backtest.loaders.base import NoAvailableSourceError
-
-    monkeypatch.setenv("GILDATA_TOKEN", "existing-token")
-    monkeypatch.setenv("VIBE_TRADING_GILDATA_FEATURES", "market_quotes")
-    attempts = []
-
-    def unavailable(name):
-        attempts.append(name)
-        raise NoAvailableSourceError(name)
-
-    def query(source):
-        return fetch_market_data(
-            codes=[symbol], source=source, start_date="2024-01-01",
-            end_date="2024-01-05", loader_resolver=unavailable, max_fallback_attempts=100,
-        )
-
-    assert query("auto")["_unresolved"] == [symbol]
-    assert attempts and "gildata" not in attempts
-    attempts.clear()
-    assert query("gildata")["_unresolved"] == [symbol]
-    assert attempts == ["gildata"]

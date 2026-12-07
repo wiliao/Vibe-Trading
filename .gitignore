@@ -70,6 +70,7 @@ agent/uploads/
 /scheduled_research/
 /memory/
 /memory_index/
+/pixel-office.sqlite3
 /memory_index.db
 /memory_index.db-shm
 /memory_index.db-wal
@@ -182,9 +183,6 @@ agent/tests/artifacts/
 .idea/*
 
 /custom-llm-providers.json
-
-/pixel-office.sqlite3
-/pixel-office.sqlite3-*
 
 # Local simulated account ledgers
 /paper-trading/

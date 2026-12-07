@@ -1,99 +1,52 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Correlation } from "../Correlation";
-import { api } from "@/lib/api";
-import i18n from "@/i18n";
-import type { CorrelationRegimeResponse, CorrelationResponse } from "@/lib/api";
+import { clearAnalysisState } from "@/hooks/useAnalysisState";
+import type { CorrelationAnalysisResponse } from "@/lib/api";
 
-const apiMock = vi.hoisted(() => ({
-  getCorrelation: vi.fn(),
-  getCorrelationRegime: vi.fn(),
-}));
-
+const apiMock = vi.hoisted(() => ({ getCorrelationAnalysis: vi.fn() }));
 vi.mock("@/lib/api", () => ({ api: apiMock }));
 vi.mock("@/components/charts/CorrelationMatrix", () => ({
-  CorrelationMatrix: ({ labels }: { labels: string[] }) => (
-    <div data-testid="correlation-result">{labels.join(",")}</div>
-  ),
+  CorrelationMatrix: ({ labels }: { labels: string[] }) => <div data-testid="correlation-result">{labels.join(",")}</div>,
 }));
-vi.mock("@/components/charts/RegimeTimeline", () => ({
-  RegimeTimeline: () => <div data-testid="regime-timeline" />,
-}));
+vi.mock("@/components/charts/RegimeTimeline", () => ({ RegimeTimeline: () => <div>timeline</div> }));
 
-function correlation(labels: string[]): CorrelationResponse {
-  return { labels, matrix: labels.map((_, row) => labels.map((__, column) => row === column ? 1 : 0.5)) };
+function response(label: string): CorrelationAnalysisResponse {
+  return { correlation: { labels: [label], matrix: [[1]] }, regime: null, errors: {},
+    coverage: { requested: [label], missing: [], observations: 30, first_date: "2026-01-01", last_date: "2026-02-12", diagnostics: {} } };
 }
+beforeEach(() => { clearAnalysisState("correlation"); apiMock.getCorrelationAnalysis.mockReset(); });
 
-function regime(): CorrelationRegimeResponse {
-  return {
-    labels: ["AAPL.US", "MSFT.US"],
-    dates: ["2026-01-01"],
-    density: [0.5],
-    smoothed: [0.5],
-    fused: [1],
-    episodes: [],
-    params: {
-      days: 90,
-      corr_window: 30,
-      edge_threshold: 0.5,
-      smooth_window: 5,
-      enter_threshold: 0.7,
-      exit_threshold: 0.3,
-    },
-  };
-}
-
-beforeEach(() => {
-  apiMock.getCorrelation.mockReset();
-  apiMock.getCorrelationRegime.mockReset();
-});
-
-it("computes and displays the default US/Canada comparison", async () => {
-  apiMock.getCorrelation.mockResolvedValue(correlation(["AAPL.US", "MSFT.US"]));
+it("marks old results and rejects a late response after editing the query", async () => {
+  apiMock.getCorrelationAnalysis.mockResolvedValueOnce(response("OLD"));
+  let resolve!: (r: CorrelationAnalysisResponse) => void;
+  apiMock.getCorrelationAnalysis.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
   render(<Correlation />);
-
-  fireEvent.click(screen.getByRole("button", { name: i18n.t("correlation.compute") }));
-
-  expect(await screen.findByTestId("correlation-result")).toHaveTextContent("AAPL.US,MSFT.US");
-  expect(apiMock.getCorrelation).toHaveBeenCalledWith(
-    "AAPL.US,MSFT.US,SPY.US,RY.TO",
-    90,
-    "pearson",
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Compute" }));
+  expect(await screen.findByTestId("correlation-result")).toHaveTextContent("OLD");
+  fireEvent.click(screen.getByRole("button", { name: "Compute" }));
+  const signal = apiMock.getCorrelationAnalysis.mock.calls[1][4] as AbortSignal;
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "AAPL,SPY" } });
+  expect(signal.aborted).toBe(true);
+  expect(screen.getByText("Showing the previous parameters’ result", { exact: false })).toBeInTheDocument();
+  await act(async () => resolve(response("STALE")));
+  expect(screen.getByTestId("correlation-result")).toHaveTextContent("OLD");
 });
-
-it("uses the selected symbols, lookback window, and correlation method", async () => {
-  apiMock.getCorrelation.mockResolvedValue(correlation(["AAPL.US", "RY.TO"]));
-  render(<Correlation />);
-
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "AAPL.US,RY.TO" } });
-  fireEvent.click(screen.getByRole("button", { name: "180d" }));
-  fireEvent.click(screen.getByRole("button", { name: i18n.t("correlation.method_spearman") }));
-  fireEvent.click(screen.getByRole("button", { name: i18n.t("correlation.compute") }));
-
-  expect(await screen.findByTestId("correlation-result")).toHaveTextContent("AAPL.US,RY.TO");
-  expect(apiMock.getCorrelation).toHaveBeenCalledWith("AAPL.US,RY.TO", 180, "spearman");
+it("retains a matrix when the regime cannot be calculated and restores it on return", async () => {
+  apiMock.getCorrelationAnalysis.mockResolvedValue({ ...response("VALID"), errors: { regime: "Not enough overlapping observations" } });
+  const page = render(<Correlation />);
+  fireEvent.click(screen.getByRole("button", { name: "Compute" }));
+  expect(await screen.findByTestId("correlation-result")).toHaveTextContent("VALID");
+  expect(screen.getByRole("alert")).toHaveTextContent("Not enough overlapping observations");
+  page.unmount(); render(<Correlation />);
+  expect(screen.getByTestId("correlation-result")).toHaveTextContent("VALID");
+  expect(apiMock.getCorrelationAnalysis).toHaveBeenCalledTimes(1);
 });
-
-it("computes the regime timeline only when requested", async () => {
-  apiMock.getCorrelation.mockResolvedValue(correlation(["AAPL.US", "MSFT.US"]));
-  apiMock.getCorrelationRegime.mockResolvedValue(regime());
+it("rejects duplicate assets and accepts Chinese delimiters", () => {
+  apiMock.getCorrelationAnalysis.mockResolvedValue(response("OK"));
   render(<Correlation />);
-
-  fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: i18n.t("correlation.compute") }));
-
-  expect(await screen.findByTestId("regime-timeline")).toBeInTheDocument();
-  expect(apiMock.getCorrelationRegime).toHaveBeenCalledWith(
-    "AAPL.US,MSFT.US,SPY.US,RY.TO",
-    90,
-  );
-});
-
-it("displays the API error when correlation calculation fails", async () => {
-  apiMock.getCorrelation.mockRejectedValue(new Error("Not enough overlapping observations"));
-  render(<Correlation />);
-
-  fireEvent.click(screen.getByRole("button", { name: i18n.t("correlation.compute") }));
-
-  expect(await screen.findByText("Not enough overlapping observations")).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "aapl，AAPL.US" } });
+  expect(screen.getByRole("button", { name: "Compute" })).toBeDisabled();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "AAPL；SPY MSFT" } });
+  fireEvent.click(screen.getByRole("button", { name: "Compute" }));
+  expect(apiMock.getCorrelationAnalysis).toHaveBeenCalledWith("AAPL,SPY,MSFT", 90, "pearson", false, expect.any(AbortSignal));
 });

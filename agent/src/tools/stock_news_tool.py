@@ -1,7 +1,7 @@
 """Read-only news tool: per-stock financial headlines.
 
-US headlines come from Yahoo Finance's public v1 search-news surface via the
-frozen, IP-throttled :mod:`backtest.loaders.yahoo_client`.
+US and Canada headlines come from Yahoo Finance's public v1 search-news surface
+via the frozen, IP-throttled :mod:`backtest.loaders.yahoo_client`.
 
 The tool never re-implements provider plumbing and never issues an un-throttled
 request: every outbound call goes through a frozen client.
@@ -24,8 +24,8 @@ from src.agent.tools import BaseTool
 
 logger = logging.getLogger(__name__)
 
-# Suffixes that route to Yahoo's search-news surface.
-_YAHOO_SUFFIXES = ("US",)
+# Suffixes that route to Yahoo's search-news surface: US and Canada listings.
+_YAHOO_SUFFIXES = ("US", "TO", "TSX", "TSXV")
 
 # Bounds so a noisy upstream can never return an unbounded payload.
 _DEFAULT_LIMIT = 20
@@ -110,7 +110,7 @@ def _yahoo_article(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def _fetch_yahoo_news(query: str, limit: int) -> list[dict[str, Any]]:
-    """Fetch US news articles for a query via Yahoo search.
+    """Fetch US/CA news articles for a query via Yahoo search.
 
     Args:
         query: Free-text search term (bare ticker or keyword).
@@ -133,8 +133,8 @@ class StockNewsTool(BaseTool):
 
     name = "get_stock_news"
     description = (
-        "Fetch recent financial news headlines for a US-listed stock, read-only "
-        "and no auth, from Yahoo Finance. Returns ARTICLES "
+        "Fetch recent financial news headlines for a US/Canada-listed stock, "
+        "read-only and no auth, from Yahoo Finance. Returns ARTICLES "
         "(title/url/source/published/snippet) under 'articles'. Use scope "
         "'stock' with a 'code'. "
         'Example: {"code": "AAPL.US", "scope": "stock", "limit": 10}.'
@@ -145,8 +145,9 @@ class StockNewsTool(BaseTool):
             "code": {
                 "type": "string",
                 "description": (
-                    "US symbol whose news to fetch, e.g. 'AAPL.US'. Required "
-                    "when scope='stock'. The '.US' exchange suffix is required."
+                    "US/Canada symbol whose news to fetch, e.g. 'AAPL.US' or "
+                    "'SHOP.TO'. Required when scope='stock'. The exchange "
+                    "suffix is required and must be a US/CA listing."
                 ),
             },
             "scope": {
@@ -211,18 +212,14 @@ class StockNewsTool(BaseTool):
             return self._error(f"invalid code: {code!r}")
 
         if suffix in _YAHOO_SUFFIXES:
-            # A bare B3 code (PETR4) is ambiguous on Yahoo search; its own
-            # spelling (PETR4.SA) is the listing.
-            if suffix == "SA":
-                query = code.upper()
             return self._stock_via_yahoo(code, query, limit)
         return self._error(
-            f"unsupported market for code {code!r}; expected suffix "
-            f"{_YAHOO_SUFFIXES[0]}"
+            f"unsupported market for code {code!r}; expected a US/CA suffix "
+            f"{_YAHOO_SUFFIXES}"
         )
 
     def _stock_via_yahoo(self, code: str, query: str, limit: int) -> str:
-        """Fetch US news articles from Yahoo for one code."""
+        """Fetch US/CA news articles from Yahoo for one code."""
         try:
             articles = _fetch_yahoo_news(query, limit)
         except Exception as exc:  # noqa: BLE001 - surface any fetch failure as envelope
@@ -239,7 +236,7 @@ class StockNewsTool(BaseTool):
         """Render a success envelope as a JSON string.
 
         Args:
-            market: Market label (e.g. ``"us"``).
+            market: Market label (``"us"``).
             source: Upstream provider name (``"yahoo"``).
             data: The payload mapping.
 

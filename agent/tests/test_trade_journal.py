@@ -50,7 +50,7 @@ def _rec(dt: str, symbol: str, side: str, qty: float, price: float, fee: float =
         price=price,
         amount=qty * price,
         fee=fee,
-        market="china_a",
+        market="us",
     )
 
 
@@ -411,7 +411,7 @@ def test_compute_profile_win_rate_and_pnl() -> None:
     assert profile["total_pnl"] == -300.0  # 200 - 500
 
 
-def _dividend_rec(dt: str, symbol: str, amount: float, market: str = "china_a") -> TradeRecord:
+def _dividend_rec(dt: str, symbol: str, amount: float, market: str = "us") -> TradeRecord:
     return TradeRecord(
         datetime=dt,
         symbol=symbol,
@@ -440,7 +440,7 @@ def test_compute_profile_dividend_rows() -> None:
     assert profile["total_dividends"] == 500.0
     assert profile["total_pnl"] == 700.0  # 200 roundtrip + 500 dividend
     # A 09:00 dividend row must not leak into the trading-activity stats.
-    assert profile["market_distribution"] == {"china_a": 2}
+    assert profile["market_distribution"] == {"us": 2}
     assert profile["hourly_distribution"] == {10: 2}
     # Nor into the per-symbol trade count and turnover.
     assert profile["top_symbols"] == [{"symbol": "A.US", "trades": 2, "total_amount": 2200.0}]

@@ -1,6 +1,6 @@
 [project]
 name = "vibe-trading-ai"
-version = "0.1.19"
+version = "0.1.20"
 description = "Natural-language finance research AI agent with backtesting"
 requires-python = ">=3.11"
 license = "MIT"
@@ -20,11 +20,8 @@ classifiers = [
 dependencies = [
     "rich>=13.0.0",
     "pyyaml>=6.0.0",
-    "langchain>=1.3.9,<2",
     "langchain-core>=1.0.0,<2",
     "langchain-openai>=1.0.0,<2",
-    "langgraph>=1.2.14,<1.3",
-    "langgraph-checkpoint>=2.1.0,<5",
     "python-dotenv>=1.0.0",
     "httpx>=0.28.0",
     "h2>=4.4.1",
@@ -54,11 +51,11 @@ dependencies = [
     "brotli>=1.2.1; platform_python_implementation == 'CPython'",
     "brotlicffi>=1.2.1.0; platform_python_implementation != 'CPython'",
     "certifi>=2026.10.18",
-    "dnspython>=2.9.0",
+    "dnspython>=2.9.2",
     "joserfc>=1.7.6",
-    "langgraph-sdk>=0.4.6",
     "urllib3>=2.8.0",
-    "opentelemetry-api>=1.45.1",
+    # FastAPI 0.165.1 calls get_logger with positional arguments removed in 1.46.
+    "opentelemetry-api>=1.45.2,<1.46",
     "fastapi>=0.104.0",
     "uvicorn[standard]>=0.24.0",
     "websockets>=12.0",
@@ -123,6 +120,8 @@ include = ["src*", "backtest*", "cli*", "evals*", "vibe_trading*"]
     "skills/**/*.py",
     "providers/*.json",
     "product/*.json",
+    "tools/paper_trade/*.json",
+    "tools/paper_trade/*.md",
     "data_gateway/*.json",
     "pixel_agents/*.json",
     "scheduled_research/playbooks/*.md",
@@ -268,6 +267,8 @@ dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",
     "pytest-socket>=0.7.0",
+    "pytest-xdist>=3.5",
+    "pytest-rerunfailures>=14",
     "setuptools>=61",
     "ruff>=0.9,<1",
 ]
@@ -278,6 +279,7 @@ pythonpath = ["agent"]
 markers = [
     "unit: Unit tests (fast, no network)",
     "integration: Integration tests (may need network)",
+    "slow: Paper-trade performance-budget gates; run at the delivery gate",
 ]
 
 [tool.ruff]

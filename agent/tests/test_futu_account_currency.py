@@ -23,8 +23,8 @@ from src.trading.connectors.futu import sdk as futu_sdk
 
 pytestmark = pytest.mark.unit
 
-#: Synthetic rates: 8 CAD and 7 CAD per USD.
-RATES = build_rates(usd_cad=Decimal("1.35"))
+#: Synthetic rate: 8 CAD per USD (US/CA-only portfolio FX map).
+RATES = build_rates(usd_cad=Decimal("8"))
 
 
 class _FakeFutu:
@@ -101,4 +101,6 @@ def test_multi_currency_account_values_at_the_requested_currency(
 
     assert ctx.accinfo_kwargs["currency"] == futu_sdk.ACCOUNT_CURRENCY
     assert snapshot["assets"][0]["currency"] == futu_sdk.ACCOUNT_CURRENCY
+    # The account is valued in the connector's single account currency (USD),
+    # so the total needs no conversion.
     assert account_total_usd("futu", snapshot, RATES) == Decimal("1600")

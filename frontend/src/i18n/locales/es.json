@@ -1,6 +1,6 @@
 {
   "app": {
-    "version": "v0.1.18"
+    "version": "v0.1.20"
   },
   "charts": {
     "noPriceData": "Aún no hay datos de precio para este símbolo",
@@ -130,8 +130,8 @@
   "runtime": {
     "monitorBadge": "Monitor de Runtime",
     "title": "Estado del Runtime en vivo / demo",
-    "subtitlePre": "Estado de solo lectura de",
-    "subtitlePost": ". Esta página no autoriza conectores, ni inicia ni detiene ejecutores, ni envía o cancela órdenes, ni cambia mandatos.",
+    "subtitlePre": "Consulta el estado de los conectores, los mandatos de negociación y la actividad del ejecutor.",
+    "subtitlePost": " Puedes editar la frecuencia de las decisiones del modelo y los límites de gasto cuando el ejecutor esté detenido.",
     "refresh": "Actualizar",
     "unavailableTitle": "Estado del runtime no disponible",
     "unavailableHint": "Trata el runtime del conector como no disponible hasta que el backend entregue un estado actual.",
@@ -171,7 +171,7 @@
     "riskHalted": "riesgo detenido",
     "riskHaltedDesc": "El interruptor de emergencia está activado para este perfil. Trata el runtime del conector como detenido hasta que el estado se despeje.",
     "riskActive": "runtime activo",
-    "riskActiveDesc": "El ejecutor está activo y hay un mandato vigente. Esta página sigue siendo solo de estado, de solo lectura.",
+    "riskActiveDesc": "El ejecutor está activo y su mandato de negociación sigue vigente.",
     "riskIdle": "listo pero inactivo",
     "riskIdleDesc": "Hay autorización y mandato presentes, pero el ejecutor no está activo.",
     "riskDormant": "inactivo",
@@ -350,7 +350,7 @@
     "unavailable": "Biblioteca de informes no disponible",
     "loadError": "No se pudieron cargar los informes.",
     "emptyTitle": "Aún no hay informes",
-    "emptyBody": "Crea un backtest desde Agente y vuelve aquí para revisarlo.",
+    "emptyBody": "Pide al asistente de investigación un backtest y vuelve aquí para revisar los resultados.",
     "noMatchesTitle": "No hay informes que coincidan",
     "noMatchesBody": "Ajusta tu búsqueda, el filtro de estado o el rango de fechas.",
     "noPrompt": "No se registró ningún prompt.",
@@ -532,7 +532,7 @@
     "subtitle": "Configura las credenciales del modelo y los tokens de fuentes de datos de mercado para este proyecto local.",
     "unavailable": "La configuración no está disponible",
     "llmSettings": "Configuración del LLM",
-    "llmSettingsDesc": "Elige el modelo que usará el agente y guárdalo en el archivo agent/.env local del proyecto.",
+    "llmSettingsDesc": "Elige el modelo que usará el agente y guárdalo en ~/.vibe-trading/.env.",
     "connection": "Conexión",
     "model": "Modelo",
     "useProviderDefaults": "Usar valores predeterminados del proveedor",
@@ -1112,11 +1112,10 @@
       "noMarkets": "No hay fuentes de datos de mercado registradas.",
       "howItWorksTitle": "Cómo funciona",
       "howItWorks": "Para los símbolos detectados automáticamente, las fuentes se prueban de arriba abajo; una fuente que falla pasa a la siguiente. Al guardar se aplica de inmediato, sin reiniciar.",
-      "caliberCaveat": "Advertencia: las fuentes difieren en la base de ajuste — p. ej. Yahoo entrega OHLC sin ajustar mientras Eastmoney entregan precios ajustados — reordenar la cadena puede cambiar los números del backtest.",
+      "caliberCaveat": "Los ajustes de precios pueden variar según la fuente. Revisa los ajustes, la procedencia y las advertencias de la ejecución; cambiar el orden puede modificar los resultados del backtest.",
       "markets": {
         "us_equity": "Acciones de EE. UU.",
         "ca_equity": "Acciones de Canadá",
-        "br_equity": "Acciones de Brasil",
         "index": "Índices"
       }
     },
@@ -1462,7 +1461,6 @@
       "assetClass": {
         "us_equity": "Renta variable EE. UU.",
         "ca_equity": "Renta variable Canadá",
-        "br_equity": "Renta variable Brasil",
         "other": "Otros"
       }
     },
@@ -1798,7 +1796,7 @@
     "dead": "Muerto",
     "skipped": "Omitido",
     "topByIr": "Top 5 por IR",
-    "mostReversed": "Más invertidos",
+    "mostReversed": "Ejemplos con menor IC",
     "byTheme": "Por tema",
     "noRows": "No hay filas.",
     "meanIc": "IC medio",
@@ -1813,6 +1811,7 @@
     "rankBy": "Clasificar por",
     "pickAtLeast2": "Elige al menos 2 alphas.",
     "enterAtLeast2": "Ingresa al menos 2 IDs de alpha distintos para comparar.",
+    "universeNotOffered": "El servidor no ofrece el universo {{universe}}. Elige otro.",
     "winner": "Ganador",
     "compared": "comparados",
     "rankedBy": "clasificado por",
@@ -1898,7 +1897,7 @@
     "ci": "IC {{pct}}",
     "medianSharpe": "Sharpe mediano",
     "probSharpePositive": "P(Sharpe > 0)",
-    "walkForward": "Análisis walk-forward",
+    "walkForward": "Consistencia entre ventanas",
     "profitable": "{{profitable}}/{{total}} rentables",
     "walkForwardDesc": "Dividido en {{n}} ventanas secuenciales para verificar la consistencia del desempeño.",
     "consistency": "Consistencia",
@@ -2505,7 +2504,7 @@
     "evaluationScope": "Se evaluarán {{count}} factores en un universo de acciones.",
     "checkingData": "Comprobando requisitos de datos…",
     "ready_public_data": "Usa datos públicos. La disponibilidad real se comprueba al ejecutar.",
-    "ready_single_asset": "BTC es un solo activo; el IC transversal necesita un universo de acciones. Elige S&P 500 o S&P 500.",
+    "ready_single_asset": "{{universe}} es un solo activo; el IC transversal necesita un universo de acciones. Elige un universo de acciones.",
     "stage_loading_data": "Cargando universo e historial de precios…",
     "stage_preparing_returns": "Preparando rentabilidades futuras…",
     "stage_computing": "Calculando puntuaciones de factores…",
@@ -2615,8 +2614,6 @@
     "pricesNote": "Las tarifas son estimaciones del operador. Use la mayor tarifa de entrada/escritura en caché; se excluyen los descuentos de caché y las llamadas auxiliares.",
     "stopToEdit": "Detenga el ejecutor antes de cambiar estos ajustes."
   },
-  "paper": {},
-  "shannon": {},
   "researchLab": {
     "title": "Laboratorio de investigación",
     "cost_sensitivity": "Costes de ejecución",

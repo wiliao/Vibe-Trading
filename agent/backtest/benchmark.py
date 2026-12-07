@@ -12,7 +12,7 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
-from backtest.engines._market_hooks import _detect_market, strip_local_prefix
+from backtest.engines._market_hooks import matched_market, strip_local_prefix
 from backtest.loaders.base import resample_bars, source_interval
 from backtest.loaders.registry import is_no_network_fallback_source
 from backtest.loaders.yfinance_loader import DataLoader as YfinanceLoader
@@ -53,9 +53,12 @@ class BenchmarkResult:
         the short window against a benchmark measured over the long one is the
         mismatched-window error the warm-up boundary exists to prevent (#1240).
 
-        Computed as a price relative rather than the compounded product of
-        ``ret_series``, which is the only form that stays honest once a price
-        series contains a non-positive prior close (#872).
+        The position is bought at the open of the first benchmark bar inside
+        the window, the price the engine fills the strategy at (see
+        ``metrics.entry_returns``), or at that bar's close when it has no
+        usable open. Computed as a price relative rather than the compounded
+        product of ``ret_series``, which is the only form that stays honest
+        once a price series contains a non-positive prior close (#872).
 
         Args:
             dates: The evaluated bar index.
@@ -85,13 +88,14 @@ class BenchmarkResult:
         return aligned.ffill().fillna(entry) / entry
 
     def returns_over(self, dates: pd.DatetimeIndex) -> pd.Series:
-        """Return benchmark bars from the first evaluated open.
+        """Per-bar returns of the same position on the evaluated bar index.
 
         Args:
             dates: The evaluated bar index.
 
         Returns:
-            Per-bar returns aligned with ``dates``.
+            Returns on ``dates`` whose compounded total equals
+            :meth:`total_return_over` while prices are positive.
         """
         close = self.close.reindex(dates)
         opens = self.open.reindex(dates) if self.open is not None else None
@@ -178,36 +182,21 @@ def benchmark_from_prices(ticker: str, prices: pd.DataFrame) -> BenchmarkResult 
 # Internal helpers
 # -------------------------------------------------------------------
 
-def default_benchmark(codes: list[str], source: str) -> Optional[str]:
-    """Choose a default benchmark when every code identifies the same market.
-
-    Args:
-        codes: Strategy tickers.
-        source: Configured data source; retained for API compatibility.
-
-    Returns:
-        A supported market's benchmark, or ``None`` for mixed or unknown codes.
-    """
+def default_benchmark(codes: list[str], source: str) -> str | None:
+    """Select a default only when all evaluated instruments identify one market."""
     market = _infer_market(codes, source)
     return MARKET_BENCHMARKS.get(market) if market else None
 
 
-def _infer_market(codes: list[str], source: str) -> Optional[str]:
-    """Infer a market only when all strategy tickers agree."""
-    del source
+def _infer_market(codes: list[str], source: str) -> str | None:
+    """Use the engine's market rules without its default for unknown instruments."""
     if not codes:
         return None
-
-    markets: set[str] = set()
+    markets = set()
     for code in codes:
-        try:
-            markets.add(_detect_market(strip_local_prefix(code).strip().upper()))
-        except ValueError:
-            return None
-    if len(markets) != 1:
-        return None
-
-    return markets.pop()
+        symbol = strip_local_prefix(code).strip().upper()
+        markets.add(matched_market(symbol))
+    return markets.pop() if len(markets) == 1 else None
 
 
 def _fetch_benchmark(

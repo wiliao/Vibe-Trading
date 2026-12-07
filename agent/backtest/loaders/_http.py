@@ -166,6 +166,8 @@ def throttled_get(
     params: dict[str, Any] | None = None,
     headers: dict[str, str] | None = None,
     timeout: float = 15.0,
+    allow_redirects: bool = True,
+    stream: bool = False,
 ) -> requests.Response:
     """GET ``url`` after waiting out the per-host minimum interval.
 
@@ -177,6 +179,8 @@ def throttled_get(
         params: Optional query parameters.
         headers: Optional headers merged over the default browser UA.
         timeout: Per-request socket timeout in seconds.
+        allow_redirects: Follow HTTP redirects when the caller permits them.
+        stream: Leave the body for the caller to read and close.
 
     Returns:
         The :class:`requests.Response`; the caller decides how to parse it.
@@ -191,7 +195,54 @@ def throttled_get(
     _THROTTLE.wait(host_key, min_interval)
     timeout = _acquisition_timeout(timeout)
     session = _session_for(host_key)
-    return session.get(url, params=params, headers=merged_headers, timeout=timeout)
+    return session.get(
+        url,
+        params=params,
+        headers=merged_headers,
+        timeout=timeout,
+        allow_redirects=allow_redirects,
+        stream=stream,
+    )
+
+
+# A JSONP envelope is a JS callback identifier followed by a parenthesized body,
+# optionally terminated by ';'. The identifier is restricted to legal JS names
+# (incl. dotted namespaces like "jQuery.cb") so a plain JSON array/object body —
+# which never starts this way — is left untouched.
+_JSONP_WRAPPER = re.compile(
+    r"^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*\((.*)\)\s*;?\s*$",
+    re.DOTALL,
+)
+
+
+def decode_jsonp_body(text: str) -> Any:
+    """Decode a body that may be bare JSON or a JSONP ``callback(...)`` envelope.
+
+    Free provider surfaces sometimes answer with a JSONP envelope rather than
+    JSON — Eastmoney's news search does so whenever it distrusts the caller —
+    and ``response.json()`` cannot parse that. Plain JSON is decoded as-is
+    first, so parentheses inside string values (article titles are full of
+    them) are never mistaken for an envelope.
+
+    Args:
+        text: Raw response body.
+
+    Returns:
+        The decoded payload, or ``None`` when the body is neither JSON nor a
+        JSONP-wrapped JSON value.
+    """
+    stripped = text.strip()
+    try:
+        return json.loads(stripped)
+    except ValueError:
+        pass
+    match = _JSONP_WRAPPER.match(stripped)
+    if match is None:
+        return None
+    try:
+        return json.loads(match.group(1))
+    except ValueError:
+        return None
 
 
 # A JSONP envelope is a JS callback identifier followed by a parenthesized body,

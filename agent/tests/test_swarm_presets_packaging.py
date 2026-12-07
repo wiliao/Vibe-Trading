@@ -23,6 +23,7 @@ from src.swarm.presets import PRESETS_DIR, list_presets, load_preset
 
 # Lock to the canonical roster shipped today. Bump intentionally if a preset
 # is added or removed so a release that silently drops files is caught here.
+# US/CA roster: the fork prunes upstream's region-specific desks.
 EXPECTED_PRESET_COUNT = 26
 
 

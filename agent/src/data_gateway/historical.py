@@ -220,6 +220,20 @@ def _walk_bars(gateway, *, exact_source=False, respect_cooldown=False, **params)
                         raise GatewayError("Source is not configured or installed")
                     return cls
 
+                from .isolated import fetch, requires_isolation
+
+                if requires_isolation(registry.LOADER_REGISTRY.get(source)):
+                    return fetch(
+                        {
+                            **params,
+                            "codes": batch_codes,
+                            "source": source,
+                            "max_fallback_attempts": 1,
+                            "include_provenance": True,
+                        },
+                        min(deadline - time.monotonic(), gateway.config.source_timeout),
+                        gateway.config.entry_bytes,
+                    )
                 from backtest.loaders.acquisition import source_can_fallback, source_admission_yielded
 
                 # A configured chain is not an available escape route. In

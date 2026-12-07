@@ -136,9 +136,10 @@ def test_discovery_sees_inline_runtime_root_children() -> None:
     """Guard the guard for the inline-join scan."""
     names = _runtime_root_children()
 
-    # Upstream also expects "strategies" and "paper-trading"; both are written
-    # by the paper-trade package, which this US/CA build does not ship.
-    assert {"memory_index.db", "shadow_reports", "sessions.db"} <= set(names)
+    # This build carries no paper-trading runtime directory; the surviving
+    # runtime roots are the ones the US/CA modules declare inline.
+    assert {"memory_index.db", "shadow_reports"} <= set(names)
+    assert "sessions.db" in names
 
 
 def test_every_direct_runtime_root_child_is_gitignored() -> None:

@@ -477,7 +477,9 @@ def test_selected_handoff_failure_cannot_fall_back_to_the_report(tmp_path, monke
 def test_required_preset_variables_fail_before_dispatch(tmp_path, monkeypatch):
     from src.swarm.runtime import SwarmRuntime
     from src.swarm.store import SwarmStore
+    from src.tools.swarm_variables import build_variables, merge_variables
 
+    assert build_variables("research", "Collect readings, compute statistics, write a report") == {}
     runtime = SwarmRuntime(SwarmStore(tmp_path / "runs"), policy=_policy())
     monkeypatch.setattr(runtime, "_execute_run", lambda *a, **k: pytest.fail("must not dispatch"))
     with pytest.raises(ValueError, match="pass them in `variables`: data_request .*analysis_request .*report_request") as missing:
@@ -486,7 +488,9 @@ def test_required_preset_variables_fail_before_dispatch(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="report_request"):
         runtime.start_run("research", {"data_request": "Get readings", "analysis_request": "Sum", "report_request": " "})
     assert not list((tmp_path / "runs").glob("*/run.json"))
-    variables = {"data_request": "Get readings", "analysis_request": "Sum values", "report_request": "Write a summary"}
+    variables, error = merge_variables({}, {"data_request": "Get readings", "analysis_request": "Sum values",
+                                            "report_request": "Write a summary"})
+    assert error is None
     run = build_run_from_preset("research", variables, validate_variables=True)
     assert run.user_vars == variables
 

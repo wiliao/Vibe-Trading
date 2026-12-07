@@ -77,8 +77,8 @@ class FxQuote:
     def validated(self) -> FxQuote:
         """Reject a malformed USD base or a non-finite/non-positive rate."""
         rates = {code: _validated_rate(f"USD/{code}", value) for code, value in self.rates.items()}
-        if rates.get("USD") != 1 or not {"CNY", "HKD"} <= rates.keys():
-            raise PortfolioContractError("FX quote requires USD=1 and CNY/HKD rates")
+        if rates.get("USD") != 1 or "CAD" not in rates:
+            raise PortfolioContractError("FX quote requires USD=1 and a CAD rate")
         return FxQuote(rates, self.fetched_at, self.as_of, self.source)
 
     def to_dict(self) -> dict:

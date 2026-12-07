@@ -551,7 +551,7 @@ Explicit-source reads and historical downloads retain the existing fair queue.
 Local admission waits are not classified as provider network failures.
 
 Recently successful compatible sources precede unobserved baseline candidates.
-Tencent fails fast on non-transient HTTP rejection (including observed WAF 501),
+HTTP loaders fail fast on non-transient HTTP rejection (including observed WAF 501),
 while 408/429 and transient server failures retain bounded retries. This does not
 bypass provider blocks or remove pacing. Network errors anywhere in a partial
 batch are recorded once; a successful first member cannot erase them.

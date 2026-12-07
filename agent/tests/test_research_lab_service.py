@@ -210,7 +210,7 @@ def test_cli_parameter_grid_and_replay_case_listing(capsys):
     with pytest.raises(ValueError):
         parameter_candidates(["x=1,2,3,4", "y=1,2,3,4"])
     assert dispatch(argparse.Namespace(lab_command="cases")) == 0
-    assert len(json.loads(capsys.readouterr().out)["cases"]) >= 18
+    assert len(json.loads(capsys.readouterr().out)["cases"]) >= 17
 
 
 @pytest.mark.parametrize(

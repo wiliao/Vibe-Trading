@@ -87,7 +87,9 @@ def test_matching_explicit_resolver_is_reordered_and_only_runs_once(runtime):
 def test_failed_dependency_never_starts_options_or_auto_retries(runtime, monkeypatch, failure):
     r = runtime
     if failure == "ambiguous":
-        r.response["data"]["candidates"].append({"symbol": "AAPL.L", "market": "uk"})
+        # Two surviving listings of the same base symbol: the US/CA build keeps
+        # both AAPL.US and AAPL.TO, so the query alone cannot pick one.
+        r.response["data"]["candidates"].append({"symbol": "AAPL.TO", "market": "ca"})
     elif failure == "empty":
         r.response["data"]["candidates"] = []
     elif failure == "network":

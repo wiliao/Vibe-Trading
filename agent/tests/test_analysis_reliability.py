@@ -27,15 +27,15 @@ def test_empty_primary_falls_through_only_for_missing_symbols():
         def fetch(self, codes, *_args, **_kw):
             return {code: _frame() if code == "AAPL.US" else pd.DataFrame() for code in codes}
     class Secondary:
-        name = "stooq"
+        name = "sina"
         def fetch(self, codes, *_args, **_kw):
             calls.append(codes)
             return {code: _frame(2) for code in codes}
     result = fetch_market_data(codes=["AAPL.US", "MSFT.US"], start_date="2025-01-01", end_date="2026-01-01", include_provenance=True,
-        loader_resolver=lambda name: {"yahoo": Primary, "stooq": Secondary}[name])
+        loader_resolver=lambda name: {"yahoo": Primary, "sina": Secondary}[name])
     assert calls == [["MSFT.US"]]
     assert "_unresolved" not in result
-    assert result["_provenance"]["MSFT.US"]["source"] == "stooq"
+    assert result["_provenance"]["MSFT.US"]["source"] == "sina"
     assert result["_provenance"]["AAPL.US"]["source"] == "yahoo"
 
 
@@ -115,29 +115,29 @@ def test_lost_submission_response_reuses_job_and_refuses_changed_parameters(monk
 
 
 def test_factor_data_falls_back_and_names_unserved_members(monkeypatch):
-    from src.tools import alpha_bench_tool as tool
-    monkeypatch.setattr(tool, "_fetch_sp500_constituents", lambda: (["AAPL", "MSFT", "MISSING"], {}))
+    from src.factors.universes import sp500
+    monkeypatch.setattr(sp500, "fetch_constituents", lambda: (["AAPL", "MSFT", "MISSING"], {}))
     class Primary:
         name = "yahoo"
         def fetch(self, codes, *_args, **_kw):
             return {code: pd.DataFrame() for code in codes}
     class Secondary:
-        name = "stooq"
+        name = "sina"
         def fetch(self, codes, *_args, **_kw):
             return {code: _frame() for code in codes if code != "MISSING.US"}
     def resolve(name):
-        return {"yahoo": Primary, "stooq": Secondary}.get(name, Primary)
+        return {"yahoo": Primary, "sina": Secondary}.get(name, Primary)
     monkeypatch.setattr("src.market_data.get_loader", resolve)
-    panel = tool._load_sp500_panel("2025-01-01", "2026-01-01")
+    panel = sp500.load_panel("2025-01-01", "2026-01-01")
     assert set(panel["close"].columns) == {"AAPL.US", "MSFT.US"}
     assert panel["_meta"]["missing_instruments"] == ["MISSING.US"]
-    assert panel["_meta"]["price_sources"] == ["stooq"]
+    assert panel["_meta"]["price_sources"] == ["sina"]
     assert panel["_meta"]["survivorship_bias"] is True
 
 
 def test_fundamental_factor_dependencies_are_loaded_at_filing_time(monkeypatch):
     from types import SimpleNamespace
-    from src.tools.alpha_bench_tool import _prepare_bench_panel
+    from src.factors.universes.registry import enrich_panel
     frame = pd.concat([_frame()["close"], _frame(2)["close"]], axis=1)
     frame.columns = ["AAPL.US", "MSFT.US"]
     frame.iloc[0] = np.nan
@@ -145,7 +145,7 @@ def test_fundamental_factor_dependencies_are_loaded_at_filing_time(monkeypatch):
     monkeypatch.setattr("backtest.loaders.fundamentals_loader.load_fundamental_panel", loader)
     registry = SimpleNamespace(get=lambda _: SimpleNamespace(meta={"columns_required": ["close", "fund:net_income", "fund:shares_diluted"]}))
     prices = {"close": frame.copy()}
-    result = _prepare_bench_panel(registry, ["fundamental_earnings_yield"], prices, "sp500", "2025-2025")
+    result = enrich_panel(registry, ["fundamental_earnings_yield"], prices, "sp500", "2025-01-01", "2025-12-31")
     assert loader.call_args.kwargs["pit"] is True
     assert loader.call_args.kwargs["fields"] == ["net_income", "shares_diluted"]
     assert result["fund:net_income"].iloc[0].isna().all()
@@ -154,13 +154,25 @@ def test_fundamental_factor_dependencies_are_loaded_at_filing_time(monkeypatch):
 
 def test_empty_financial_input_does_not_become_a_factor_signal(monkeypatch):
     from types import SimpleNamespace
-    from src.tools.alpha_bench_tool import _prepare_bench_panel
+    from src.factors.universes.registry import enrich_panel
     frame = pd.concat([_frame()["close"], _frame(2)["close"]], axis=1)
     loader = Mock(return_value={"net_income": frame * np.nan})
     monkeypatch.setattr("backtest.loaders.fundamentals_loader.load_fundamental_panel", loader)
     registry = SimpleNamespace(get=lambda _: SimpleNamespace(meta={"columns_required": ["fund:net_income"]}))
     with pytest.raises(RuntimeError, match="fewer than two stocks"):
-        _prepare_bench_panel(registry, ["fund"], {"close": frame}, "sp500", "2025-2025")
+        enrich_panel(registry, ["fund"], {"close": frame}, "sp500", "2025-01-01", "2025-12-31")
+
+
+def test_unsupported_fundamental_universe_fails_before_fetching_prices(monkeypatch):
+    from types import SimpleNamespace
+    from src.factors.bench_runner import run_bench
+    fetch = Mock()
+    monkeypatch.setattr("src.factors.bench_runner._load_universe_panel", fetch)
+    registry = SimpleNamespace(list=lambda **_kw: ["fund"], get=lambda _: SimpleNamespace(meta={"columns_required": ["fund:net_income"]}))
+    result = run_bench(zoo="fundamental", universe="ca_equity", period="2025-2025", registry=registry)
+    assert result["status"] == "error"
+    assert "SEC US filings" in result["error"]
+    fetch.assert_not_called()
 
 
 def test_substituted_loader_is_not_repeated_or_misnamed():

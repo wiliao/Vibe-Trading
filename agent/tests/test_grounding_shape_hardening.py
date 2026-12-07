@@ -186,7 +186,7 @@ def test_an_iso_code_glued_to_digits_is_a_currency_mark(tmp_path: Path) -> None:
         ("Cost 100 EUR", "EUR"),
         ("Cost €100", "EUR"),
         ("Cost £100", "GBP"),
-        ("Cost 100 USD", "USD"),
+        ("Cost 100 CAD", "CAD"),
         ("Cost 100 美元", "USD"),
         ("Cost ¥100", None),
         ("Cost $100", None),
@@ -489,6 +489,24 @@ def test_a_declared_value_with_anything_else_is_malformed(written: str) -> None:
 # ---------------------------------------------------------------------------
 # A7 — several blocks
 # ---------------------------------------------------------------------------
+
+
+def test_every_figures_block_declares_and_every_one_is_stripped(tmp_path: Path) -> None:
+    first = _block(HDR_ROW, "junk line")
+    draft = HDR + first + "\n\n第一档 0.646 美元。" + _block("0.646 | derived | 0.666 × 0.97 | c1")
+
+    block = parse_figures_block(draft)
+    assert [d.value for d in block.declarations] == [0.666, 0.646]
+    assert [raw for _, raw in block.malformed] == ["junk line"]
+    assert block.span == (len(HDR) + 2, len(HDR) + len(first))
+    assert len(block.spans) == 2
+
+
+    ledger = _ledger(tmp_path)
+    passed = ledger.validate_final_answer(HDR + declared_parameter("97%") + _block(HDR_ROW) + "\n\n第一档 0.646 美元。" + _block("0.646 | derived | 0.666 × 0.97 | c1"))
+    refused = ledger.validate_final_answer(HDR + declared_parameter("97%") + _block(HDR_ROW) + "\n\n第一档 0.700 美元。" + _block("0.700 | derived | 0.666 × 0.97 | c1"))
+    assert passed.valid, passed.issues
+    assert _values(refused) == ["0.700"]
 
 
 def test_a_second_figures_opener_ends_an_unclosed_first_block() -> None:

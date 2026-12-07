@@ -82,26 +82,9 @@ def test_ac5_excel_invalid_quantity(tmp_path, monkeypatch):
     )
 
 
-@pytest.mark.parametrize("fmt", ["tonghuashun", "eastmoney", "futu"])
+@pytest.mark.parametrize("fmt", ["futu"])
 def test_ac5_broker_quantities_checked(tmp_path, monkeypatch, fmt):
-    if fmt == "tonghuashun":
-        row = {
-            "成交时间": "2026-01-01",
-            "证券代码": "600519",
-            "操作": "买入",
-            "成交数量": "bad",
-            "成交价格": 100,
-        }
-    elif fmt == "eastmoney":
-        row = {
-            "成交日期": "20260101",
-            "成交时间": "10:00:00",
-            "股票代码": "600519",
-            "买卖标志": "B",
-            "成交数量": "bad",
-            "成交均价": 100,
-        }
-    else:
+    if fmt == "futu":
         row = dict(
             Date="2026-01-01", Symbol="AAPL", Side="buy", Quantity="bad", Price=100
         )

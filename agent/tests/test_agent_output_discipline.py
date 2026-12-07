@@ -239,6 +239,8 @@ class TestPrincipleOneReachesEveryTool:
         assert generic.valid is True, generic.issues
 
 
+
+
 class TestTheGateDoesNotKillCorrectAnswers:
     """False positives cost three round trips and then a fallback. Pin them out."""
 
@@ -648,6 +650,46 @@ class TestTheGateDoesNotKillCorrectAnswers:
             "unsourced_symbol_figures",
             "numeric_claim_unavailable",
         }
+
+
+class TestTheSemanticPrinciplesStayInThePrompt:
+    """Principles 2, 4, and 5 are deliberately not regex gates."""
+
+    def test_a_price_without_an_as_of_is_not_mechanically_rejected(
+        self, tmp_path: Path
+    ) -> None:
+        """A derived level has no single bar date; demanding one rejects it."""
+        result = _ledger(tmp_path).validate_final_answer("AAPL.US（yahoo，USD）收盘价 212.5。")
+
+        assert result.valid is True, result.issues
+
+    def test_the_word_buy_is_not_a_gate(self, tmp_path: Path) -> None:
+        """"buy" appears in buyback, buy-side, and 买入价; a regex here misfires."""
+        result = _ledger(tmp_path).validate_final_answer(
+            f"{_GROUNDED_ANSWER}\n回购与买方情绪是两个不同的机制。"
+        )
+
+        assert result.valid is True, result.issues
+
+    def test_the_prompt_still_carries_all_five(self) -> None:
+        prompt = _rendered_prompt()
+
+        for principle in (
+            "Every number points at a tool.",
+            "Every data point carries its as-of.",
+            "What the tools did not return, you do not supply.",
+            "Analysis, not advice.",
+            "Refuse out loud, never silently.",
+        ):
+            assert principle in prompt
+
+    def test_the_prompt_explains_evidence_without_a_hidden_protocol(self) -> None:
+        """Evidence guidance does not promise automatic report censorship."""
+        prompt = _rendered_prompt()
+
+        assert "Explain evidence and assumptions" in prompt
+        assert "checked mechanically before your answer is released" not in prompt
+        assert "```figures" not in prompt
 
 
 # ---------------------------------------------------------------------------

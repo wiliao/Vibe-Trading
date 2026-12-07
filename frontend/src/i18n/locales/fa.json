@@ -1,6 +1,6 @@
 {
   "app": {
-    "version": "v0.1.18"
+    "version": "v0.1.20"
   },
   "charts": {
     "noPriceData": "هنوز داده قیمتی برای این نماد وجود ندارد",
@@ -1112,11 +1112,10 @@
       "noMarkets": "هیچ منبع داده بازار ثبت نشده است.",
       "howItWorksTitle": "نحوه‌ی کار",
       "howItWorks": "برای نمادهای خودتشخیص، منابع از بالا به پایین امتحان می‌شوند؛ منبعی که شکست بخورد به بعدی می‌رسد. ذخیره بلافاصله اعمال می‌شود — نیازی به راه‌اندازی مجدد نیست.",
-      "caliberCaveat": "Sources can use different price adjustments. Check the returned adjustment/provenance and run-card warnings; changing source order can change backtest results.",
+      "caliberCaveat": "منابع ممکن است از تعدیل قیمت‌های متفاوتی استفاده کنند. اطلاعات تعدیل و منبع بازگشتی و هشدارهای کارت اجرا را بررسی کنید؛ تغییر ترتیب منابع می‌تواند نتایج بک‌تست را تغییر دهد.",
       "markets": {
         "us_equity": "سهام آمریکا",
         "ca_equity": "سهام کانادا",
-        "br_equity": "سهام برزیل",
         "index": "شاخص‌ها"
       }
     },
@@ -1462,7 +1461,6 @@
       "assetClass": {
         "us_equity": "سهام آمریکا",
         "ca_equity": "سهام کانادا",
-        "br_equity": "سهام برزیل",
         "other": "سایر"
       }
     },
@@ -1813,6 +1811,7 @@
     "rankBy": "رتبه‌بندی بر اساس",
     "pickAtLeast2": "حداقل ۲ آلفا انتخاب کنید.",
     "enterAtLeast2": "برای مقایسه حداقل ۲ شناسه آلفای متمایز وارد کنید.",
+    "universeNotOffered": "سرور جهان {{universe}} را ارائه نمی‌دهد. جهان دیگری انتخاب کنید.",
     "winner": "برنده",
     "compared": "مقایسه‌شده",
     "rankedBy": "رتبه‌بندی‌شده بر اساس",
@@ -2505,7 +2504,7 @@
     "evaluationScope": "{{count}} عامل در یک مجموعه سهام ارزیابی خواهد شد.",
     "checkingData": "در حال بررسی نیازهای داده…",
     "ready_public_data": "از داده عمومی استفاده می‌کند. دسترسی هنگام اجرا بررسی می‌شود.",
-    "ready_single_asset": "BTC is one asset; cross-sectional IC needs a stock universe. Choose S&P 500 or S&P 500.",
+    "ready_single_asset": "{{universe}} یک دارایی است؛ IC مقطعی به مجموعه‌ای از سهام نیاز دارد. یکی از مجموعه‌های سهام را انتخاب کنید.",
     "stage_loading_data": "در حال بارگذاری مجموعه سهام و تاریخچه قیمت…",
     "stage_preparing_returns": "در حال آماده‌سازی بازده‌های آتی…",
     "stage_computing": "در حال محاسبه امتیاز عامل‌ها…",
@@ -2615,8 +2614,6 @@
     "pricesNote": "نرخ‌ها برآورد اپراتورند. بالاترین نرخ ورودی/نوشتن حافظه نهان را وارد کنید؛ تخفیف حافظه نهان و فراخوانی‌های کمکی محاسبه نمی‌شوند.",
     "stopToEdit": "پیش از تغییر تنظیمات اجراکننده را متوقف کنید."
   },
-  "paper": {},
-  "shannon": {},
   "researchLab": {
     "title": "آزمایشگاه پژوهش",
     "cost_sensitivity": "هزینه‌های اجرا",

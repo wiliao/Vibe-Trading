@@ -152,8 +152,8 @@ export interface PortfolioPosition {
   unrealized_pnl_usd?: number | null;
   priced: boolean;
   updated_at: string;
-  price_as_of?: string;
   pricing_basis?: string;
+  price_as_of?: string;
   price_error?: string;
 }
 
@@ -228,7 +228,7 @@ export interface PortfolioSnapshot {
     unpriced_or_other_usd: number;
     identified_coverage: number;
   };
-  fx: { usd_cad: number; rates?: Record<string, number>; fetched_at: string; stale: boolean };
+  fx: { as_of?: string | null; source?: string; usd_cad: number; rates?: Record<string, number>; fetched_at: string; stale: boolean };
   accounts: PortfolioAccount[];
   positions: PortfolioPosition[];
   combined_holdings?: Array<{
@@ -328,6 +328,11 @@ export interface ConnectorOnboarding {
   test_operation: string;
   setup_hint: string;
   secret_storage: "os_keyring" | null;
+}
+
+export interface SocketEndpoint {
+  host: string;
+  port: number;
 }
 
 export interface LocalConnection {
@@ -529,7 +534,7 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
   return new ApiError(detail, res.status, code);
 }
 
-async function request<T>(path: string, options?: RequestInit, timeoutMs?: number): Promise<T> {
+export async function request<T>(path: string, options?: RequestInit, timeoutMs?: number): Promise<T> {
   const { headers, ...rest } = options ?? {};
   const mergedHeaders: Record<string, string> = { "Content-Type": "application/json", ...authHeaders() };
   if (headers) {
@@ -697,7 +702,7 @@ export const api = {
       { method: "POST", body: JSON.stringify({ values }) },
     ),
   saveConnectionEndpoint: (connectionId: string, endpoint: SocketEndpoint) =>
-    request<{ status: string; connection: LocalConnection }>(
+    request<{ status: string }>(
       `/api/connections/${encodeURIComponent(connectionId)}/endpoint`,
       { method: "PUT", body: JSON.stringify(endpoint) },
     ),
@@ -1232,6 +1237,8 @@ export interface LLMModelsResponse {
     | null;
   /** Model id -> reasoning effort levels it accepts; empty means none. */
   effort_levels?: Record<string, string[]> | null;
+  model_labels?: Record<string, string> | null;
+  default_effort_levels?: Record<string, string> | null;
 }
 
 /** Markets with a configurable per-market data-source fallback order. */
@@ -1455,8 +1462,7 @@ export interface ValidationData {
     n_trades: number;
     sharpe_samples?: number[];
     equity_paths?: MonteCarloEquityPaths;
-    error?: string;
-  };
+  } | { error: string };
   bootstrap?: {
     observed_sharpe: number;
     ci_lower: number;
@@ -1584,7 +1590,7 @@ export interface FactorReportPayload {
 
 export interface AttributionBenchmarkInfo {
   ticker: string | null;
-  mode: "auto_equal_weight" | "explicit";
+  mode: "auto_equal_weight" | "auto_market" | "explicit";
 }
 
 export interface AttributionRollingPoint {
@@ -2077,7 +2083,7 @@ export interface AlphaBenchRequest {
 }
 
 export interface AlphaReadiness {
-  universes: Record<string, { ready: boolean; reason: "public_data" | "single_asset" }>;
+  universes: Record<string, { ready: boolean; reason: "public_data" | "single_asset"; description?: string; metadata_tag?: string }>;
   zoo_counts: Record<string, number>;
 }
 

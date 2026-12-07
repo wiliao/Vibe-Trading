@@ -290,6 +290,10 @@ def _to_float(val: Any, default: float = 0.0) -> float:
             # "1.234,56": the rightmost separator is the decimal one, so dots
             # group thousands. Stripping only commas read it as 1.23456.
             s = s.replace(".", "").replace(",", ".")
+        elif re.fullmatch(r"[+-]?\d+,\d{1,2}", s):
+            # A lone comma followed by one or two digits is a decimal mark;
+            # three digits still means grouping, as in "1,234".
+            s = s.replace(",", ".")
         else:
             s = s.replace(",", "")
         s = s.strip()
@@ -378,6 +382,15 @@ def _futu_datetime(date_val: Any, time_val: Any) -> str:
                     return f"{ts.strftime('%Y-%m-%d')} {time_text}".strip()
     date = date_text
     time = "" if time_val is None or (isinstance(time_val, float) and pd.isna(time_val)) else str(time_val).strip()
+    if time:
+        try:
+            fraction = float(time)
+        except ValueError:
+            pass
+        else:
+            if 0.0 <= fraction < 1.0:
+                # Excel writes a bare time as a day fraction ("0.5" = noon).
+                return _generic_split_datetime(date, time)
     return f"{date} {time}".strip()
 
 

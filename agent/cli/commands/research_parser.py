@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 
 def register(subparsers: argparse._SubParsersAction) -> None:
-    """Register research and strategy evidence command families.
+    """Register research and strategy-evidence commands.
 
     Args:
         subparsers: Parent subparser collection to extend with the research command families.

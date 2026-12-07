@@ -1,6 +1,6 @@
 {
   "app": {
-    "version": "v0.1.18"
+    "version": "v0.1.20"
   },
   "charts": {
     "noPriceData": "Noch keine Kursdaten für dieses Symbol",
@@ -130,8 +130,8 @@
   "runtime": {
     "monitorBadge": "Runtime-Monitor",
     "title": "Live-/Paper-Runtime-Status",
-    "subtitlePre": "Schreibgeschützter Status von",
-    "subtitlePost": ". Diese Seite autorisiert keine Konnektoren, startet oder stoppt keine Runner, übermittelt oder storniert keine Orders und ändert keine Mandate.",
+    "subtitlePre": "Prüfen Sie den Verbindungsstatus, Handelsmandate und die Aktivität des Runners.",
+    "subtitlePost": " Bei gestopptem Runner können Sie die Häufigkeit der Modellentscheidungen und Ausgabenlimits ändern.",
     "refresh": "Aktualisieren",
     "unavailableTitle": "Runtime-Status nicht verfügbar",
     "unavailableHint": "Behandeln Sie die Connector-Runtime als nicht verfügbar, bis das Backend einen aktuellen Status-Snapshot liefert.",
@@ -171,7 +171,7 @@
     "riskHalted": "Risiko gestoppt",
     "riskHaltedDesc": "Die Notabschaltung ist für dieses Profil ausgelöst. Behandeln Sie die Connector-Runtime als gestoppt, bis der Status sich klärt.",
     "riskActive": "Runtime aktiv",
-    "riskActiveDesc": "Der Runner läuft und ein nicht abgelaufenes Mandat ist vorhanden. Diese Seite bleibt rein schreibgeschützt.",
+    "riskActiveDesc": "Der Runner läuft und sein Handelsmandat ist noch gültig.",
     "riskIdle": "Bereit, aber inaktiv",
     "riskIdleDesc": "Autorisierung und Mandat sind vorhanden, aber der Runner läuft nicht.",
     "riskDormant": "Inaktiv",
@@ -350,7 +350,7 @@
     "unavailable": "Berichtsbibliothek nicht verfügbar",
     "loadError": "Berichte konnten nicht geladen werden.",
     "emptyTitle": "Noch keine Berichte",
-    "emptyBody": "Erstellen Sie einen Backtest im Agent-Bereich, dann kehren Sie hierher zurück, um ihn zu prüfen.",
+    "emptyBody": "Bitte den Rechercheassistenten um einen Backtest und sieh dir hier die Ergebnisse an.",
     "noMatchesTitle": "Keine passenden Berichte",
     "noMatchesBody": "Passen Sie Ihre Suchanfrage, den Statusfilter oder den Datumsbereich an.",
     "noPrompt": "Kein Prompt erfasst.",
@@ -532,7 +532,7 @@
     "subtitle": "Konfigurieren Sie Modell-Anmeldeinformationen und Marktdaten-Tokens für dieses lokale Projekt.",
     "unavailable": "Einstellungen sind nicht verfügbar",
     "llmSettings": "LLM-Einstellungen",
-    "llmSettingsDesc": "Wählen Sie das vom Agenten verwendete Modell und speichern Sie es in der projektlokalen agent/.env-Datei.",
+    "llmSettingsDesc": "Wählen Sie das vom Agenten verwendete Modell und speichern Sie es in ~/.vibe-trading/.env.",
     "connection": "Verbindung",
     "model": "Modell",
     "useProviderDefaults": "Anbieterstandards verwenden",
@@ -1112,11 +1112,10 @@
       "noMarkets": "Keine Marktdatenquellen registriert.",
       "howItWorksTitle": "So funktioniert es",
       "howItWorks": "Bei automatisch erkannten Symbolen werden die Quellen von oben nach unten versucht; eine fehlgeschlagene Quelle fällt zur nächsten durch. Beim Speichern sofort wirksam — kein Neustart nötig.",
-      "caliberCaveat": "Hinweis: Die Quellen unterscheiden sich in der Adjustierungsbasis — z. B. liefert Yahoo unadjustierte OHLC-Kurse, während Eastmoney adjustierte Kurse liefern — das Umordnen der Kette kann daher Backtest-Zahlen verändern.",
+      "caliberCaveat": "Die Kursbereinigung kann je nach Quelle abweichen. Prüfe die Angaben zu Bereinigung und Herkunft sowie die Warnungen im Laufbericht; eine andere Reihenfolge kann die Backtest-Ergebnisse verändern.",
       "markets": {
         "us_equity": "US-Aktien",
         "ca_equity": "Kanada-Aktien",
-        "br_equity": "Brasilien-Aktien",
         "index": "Indizes"
       }
     },
@@ -1462,7 +1461,6 @@
       "assetClass": {
         "us_equity": "US-Aktien",
         "ca_equity": "Kanada-Aktien",
-        "br_equity": "Brasilien-Aktien",
         "other": "Sonstige"
       }
     },
@@ -1798,7 +1796,7 @@
     "dead": "Tot",
     "skipped": "Übersprungen",
     "topByIr": "Top 5 nach IR",
-    "mostReversed": "Am meisten umgekehrt",
+    "mostReversed": "Beispiele mit dem niedrigsten IC",
     "byTheme": "Nach Thema",
     "noRows": "Keine Zeilen.",
     "meanIc": "Mittelwert IC",
@@ -1813,6 +1811,7 @@
     "rankBy": "Rangieren nach",
     "pickAtLeast2": "Mindestens 2 Alphas auswählen.",
     "enterAtLeast2": "Mindestens 2 verschiedene Alpha-IDs zum Vergleichen eingeben.",
+    "universeNotOffered": "Der Server bietet das Universum {{universe}} nicht an. Wähle ein anderes.",
     "winner": "Sieger",
     "compared": "verglichen",
     "rankedBy": "rangiert nach",
@@ -1898,7 +1897,7 @@
     "ci": "{{pct}} KI",
     "medianSharpe": "Median-Sharpe",
     "probSharpePositive": "P(Sharpe > 0)",
-    "walkForward": "Walk-Forward-Analyse",
+    "walkForward": "Konsistenz der Zeitfenster",
     "profitable": "{{profitable}}/{{total}} profitabel",
     "walkForwardDesc": "In {{n}} aufeinanderfolgende Fenster unterteilt, um Leistungskonsistenz zu prüfen.",
     "consistency": "Konsistenz",
@@ -2505,7 +2504,7 @@
     "evaluationScope": "{{count}} Faktoren werden in einem Aktienuniversum bewertet.",
     "checkingData": "Datenanforderungen werden geprüft…",
     "ready_public_data": "Nutzt öffentliche Daten. Verfügbarkeit wird bei der Ausführung geprüft.",
-    "ready_single_asset": "BTC ist eine einzelne Anlage; Querschnitts-IC benötigt ein Aktienuniversum. S&P 500 oder S&P 500 wählen.",
+    "ready_single_asset": "{{universe}} ist eine einzelne Anlage; Querschnitts-IC benötigt ein Aktienuniversum. Ein Aktienuniversum wählen.",
     "stage_loading_data": "Universum und Kurshistorie werden geladen…",
     "stage_preparing_returns": "Künftige Renditen werden vorbereitet…",
     "stage_computing": "Faktorwerte werden berechnet…",
@@ -2615,8 +2614,6 @@
     "pricesNote": "Preise sind Betreiberschätzungen. Den höchsten Eingabe-/Cache-Schreibpreis verwenden; Cache-Rabatte und zusätzliche Modellaufrufe sind nicht enthalten.",
     "stopToEdit": "Vor Änderungen den Runner stoppen."
   },
-  "paper": {},
-  "shannon": {},
   "researchLab": {
     "title": "Forschungslabor",
     "cost_sensitivity": "Ausführungskosten",

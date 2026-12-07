@@ -24,7 +24,12 @@ _SOURCE_PATTERNS = [
     (re.compile(r"^[A-Z0-9&.\-]+\.US$", re.I), "yahoo"),
     # Canada: Toronto Stock Exchange (TD.TO) / TSX Venture (PNG.V).
     (re.compile(r"^[A-Z0-9&.\-]+\.(TO|V)$", re.I), "yahoo"),
-    # Yahoo index symbols (^SPX, ^GSPC, ^VIX, ...) — served verbatim.
+    # Yahoo futures (GC=F, CL=F) and forex (EURUSD=X) suffix conventions —
+    # served verbatim by Yahoo's public chart endpoint (#718).
+    (re.compile(r"^[A-Z0-9]+=F$", re.I), "yahoo"),
+    (re.compile(r"^[A-Z]+=X$", re.I), "yahoo"),
+    # Yahoo index symbols (^SPX, ^GSPC, ^VIX, ...) — served verbatim, same
+    # convention as =F/=X.
     (re.compile(r"^\^[A-Za-z0-9.\-]+$", re.I), "yahoo"),
 ]
 
@@ -74,10 +79,10 @@ def get_loader(source: str):
 #: ISO-4217-style fiat codes. A pair whose BOTH legs are fiat is an FX pair,
 #: never a crypto instrument — ``GBP/USD`` used to be classified as the crypto
 #: pair "GBP-USD" (its quote leg USD is a crypto-connector quote asset) by the
-#: trade-journal parser and the grounding ledger's symbol scanner, which then
-#: disagreed with the search result ("GBPUSD=X") and made the identity gate
-#: flag a conflict. One canonicalization is shared here so search, fetch and
-#: grounding all agree.
+#: symbol-search tool's pair classifier and by the grounding ledger's symbol
+#: scanner, which then disagreed with the search result ("GBPUSD=X") and made
+#: the identity gate flag a conflict. One canonicalization is shared here so
+#: search, fetch and grounding all agree.
 FIAT_CODES = frozenset(
     {
         "USD", "EUR", "GBP", "JPY", "CHF", "CNY", "CNH", "HKD", "AUD", "NZD",
@@ -86,6 +91,29 @@ FIAT_CODES = frozenset(
         "SAR", "EGP", "CZK", "HUF", "RON", "CLP", "COP", "PEN", "TWD", "CUP",
     }
 )
+
+#: Yahoo-served FX pair symbol forms, canonicalized to ``XXXYYY=X``.
+_FX_PAIR_RE = re.compile(r"^(?P<base>[A-Z]{3})(?:/)?(?P<quote>[A-Z]{3})$", re.IGNORECASE)
+
+
+def canonical_fx_pair(value: str) -> str | None:
+    """Return a Yahoo FX pair in canonical ``XXXYYY=X`` form, or ``None``.
+
+    Recognizes ``GBP/USD``, ``GBPUSD`` and ``GBPUSD=X`` (both legs must be
+    fiat codes — ``ETH/USD`` and ``XAU/USD`` are not FX pairs) and returns
+    the canonical spelling the market-data fetch layer serves directly.
+    """
+    clean = str(value or "").strip().upper()
+    if clean.endswith("=X"):
+        clean = clean[:-2]
+    matched = _FX_PAIR_RE.fullmatch(clean)
+    if not matched:
+        return None
+    base, quote = matched.group("base"), matched.group("quote")
+    if base not in FIAT_CODES or quote not in FIAT_CODES:
+        return None
+    return f"{base}{quote}=X"
+
 
 # Canadian venue-alias helper: TSX (.TO) <-> TSX Venture (.V).
 #

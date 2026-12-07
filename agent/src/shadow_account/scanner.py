@@ -205,48 +205,6 @@ def _compute_features(bars: pd.DataFrame, rule: ShadowRule) -> dict[str, float |
     return features
 
 
-def _wilder_average(values: pd.Series, period: int) -> pd.Series:
-    """True Wilder recursive smoothing: SMA-seeded, then exponential recursion.
-
-    Kept byte-identical to ``_wilder_average`` in ``extractor.py`` — see that
-    copy's docstring for the full rationale. Duplicated rather than imported
-    for the same reason ``_compute_rsi`` already was: this module's
-    ``_compute_rsi`` must evaluate the same RSI that produced the extracted
-    ``entry_rsi14`` bounds, so the two copies cannot drift apart.
-    """
-    result = pd.Series(np.nan, index=values.index, dtype=float)
-    valid = values.dropna()
-    if len(valid) < period:
-        return result
-
-    seed = valid.iloc[:period].mean()
-    valid_positions = np.flatnonzero(values.notna().to_numpy())
-    result.iloc[valid_positions[period - 1]] = seed
-
-    remaining = valid.iloc[period:]
-    if len(remaining) > 0:
-        tail = pd.concat([pd.Series([seed]), remaining])
-        smoothed_tail = tail.ewm(alpha=1 / period, adjust=False).mean().iloc[1:]
-        result.iloc[valid_positions[period:]] = smoothed_tail.to_numpy()
-    return result
-
-
-def _compute_rsi(close: pd.Series, period: int = _RSI_PERIOD) -> pd.Series:
-    """Causal Wilder RSI.
-
-    Mirrors ``_compute_rsi`` in ``extractor.py`` so the scanner evaluates the
-    same RSI that produced the extracted ``entry_rsi14`` bounds. Causal by
-    construction: ``RSI[t]`` depends only on closes dated ``<= t``.
-    """
-    delta = close.diff()
-    gain = delta.clip(lower=0)
-    loss = (-delta).clip(lower=0)
-    avg_gain = _wilder_average(gain, period)
-    avg_loss = _wilder_average(loss, period)
-    rs = avg_gain / avg_loss
-    return 100 - 100 / (1 + rs)
-
-
 def _window_from_rule(rule: ShadowRule, default: int) -> int:
     """Infer a recent-return window from common condition keys."""
     for key, value in rule.entry_condition.items():

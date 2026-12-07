@@ -26,8 +26,8 @@ from src.trading.connectors.futu import sdk as futu_sdk
 
 pytestmark = pytest.mark.unit
 
-#: Synthetic rate: 1.25 CAD per USD.
-RATES = build_rates(usd_cad=Decimal("1.25"))
+#: Synthetic rate: 8 CAD per USD (US/CA-only portfolio FX map).
+RATES = build_rates(usd_cad=Decimal("8"))
 
 NEW_KEYS = ("average_cost", "pl_ratio_avg_cost", "unrealized_pl", "realized_pl")
 
@@ -37,7 +37,7 @@ _BASE = {"position_side": "LONG", "position_market": "CA", "currency": "CAD"}
 # basis is filled with 0.0 while the average-cost pair still reads normally.
 DILUTED_COST_WENT_NEGATIVE = {
     **_BASE,
-    "code": "SHOP.TO",
+    "code": "CA.SYNTHA",
     "qty": 300.0,
     "can_sell_qty": 300.0,
     "cost_price": -1.50,
@@ -53,7 +53,7 @@ DILUTED_COST_WENT_NEGATIVE = {
 # A large unrealized loss offset by an earlier realized gain.
 PL_VAL_MIXES_REALIZED = {
     **_BASE,
-    "code": "RY.TO",
+    "code": "CA.SYNTHB",
     "qty": 2000.0,
     "can_sell_qty": 2000.0,
     "cost_price": 9.30,
@@ -69,7 +69,7 @@ PL_VAL_MIXES_REALIZED = {
 # The SDK reports none of the four fields for this row.
 NEW_FIELDS_UNREPORTED = {
     **_BASE,
-    "code": "TD.TO",
+    "code": "CA.SYNTHC",
     "qty": 100.0,
     "can_sell_qty": 100.0,
     "cost_price": 10.00,
@@ -107,7 +107,7 @@ def test_pl_val_is_carried_with_its_realized_and_unrealized_parts() -> None:
 def test_original_keys_are_kept() -> None:
     row = futu_sdk._position_to_dict(DILUTED_COST_WENT_NEGATIVE)
 
-    assert row["code"] == "SHOP.TO"
+    assert row["code"] == "CA.SYNTHA"
     assert row["qty"] == 300.0
     assert row["can_sell_qty"] == 300.0
     assert row["market_val"] == 6600.0
@@ -130,7 +130,7 @@ def test_reported_unrealized_pl_is_the_valued_pnl() -> None:
 
     valued = value_position(row, rates=RATES)
 
-    assert valued["unrealized_pnl_usd"] == pytest.approx(-4800.0)
+    assert valued["unrealized_pnl_usd"] == pytest.approx(-750.0)
 
 
 def test_missing_average_cost_and_unrealized_pl_stay_unavailable() -> None:
@@ -146,11 +146,11 @@ def test_missing_average_cost_and_unrealized_pl_stay_unavailable() -> None:
 def test_portfolio_displays_average_purchase_cost_not_diluted_cost() -> None:
     row = normalize_position("futu", futu_sdk._position_to_dict(DILUTED_COST_WENT_NEGATIVE))
     assert row["cost_price"] == 20.0
-    assert value_position(row, rates=RATES)["unrealized_pnl_usd"] == pytest.approx(480.0)
+    assert value_position(row, rates=RATES)["unrealized_pnl_usd"] == pytest.approx(75.0)
 
 
 def test_average_cost_can_price_pnl_when_broker_does_not_report_it() -> None:
     payload = {**PL_VAL_MIXES_REALIZED, "unrealized_pl": "N/A"}
     row = normalize_position("futu", futu_sdk._position_to_dict(payload))
     assert row["cost_price"] == 12.0
-    assert value_position(row, rates=RATES)["unrealized_pnl_usd"] == pytest.approx(-4800.0)
+    assert value_position(row, rates=RATES)["unrealized_pnl_usd"] == pytest.approx(-750.0)

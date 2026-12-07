@@ -63,8 +63,7 @@ DeepSeek adapters without changing the model or reasoning settings.
 In Factor Research, select one factor to evaluate only that factor, or several
 to compare them. The full-zoo benchmark remains available; its result display
 limit does not reduce computation. Readiness labels check configuration and
-installed dependencies, not provider availability. CSI 300 requires Tushare
-credentials and access; fundamental factors use US SEC data with point-in-time
+installed dependencies, not provider availability. Fundamental factors use US SEC data with point-in-time
 filing dates and require the S&P 500 universe. Results report observed coverage,
 missing symbols and current-constituent survivorship bias. A first large-universe
 download can take minutes; later evaluations reuse the existing panel cache.
@@ -311,8 +310,18 @@ project's MIT license (see `LICENSE`).
 
 ## Broker Bring-up Checklist
 
-Apply this checklist to every new connector or capability change. A generated
-matrix row records a declaration; attach separate evidence for runtime claims.
+Start with the user workflow in the issue, such as reading positions or placing
+an order on a broker demo account. Reuse an existing transport when it already
+serves that workflow across brokers. Account and position reads can also ship as
+an [operator-installed read-only adapter](guides/portfolio-and-brokers.md#local-read-only-connectors).
+Treat paper and live execution as separate increments with their own evidence.
+
+A built-in SDK connector registers its profiles once and implements
+`src/trading/connectors/<name>/sdk.py`. The registered profiles drive SDK
+dispatch and the capability matrix.
+
+Apply the relevant checks to each capability change. The generated matrix
+records declared capabilities. Record runtime evidence separately.
 
 - [ ] Declare each paper/live and read-only/trading profile separately in the
   connector's `profiles.py`. Do not transfer a paper permission into a live
@@ -343,7 +352,8 @@ matrix row records a declaration; attach separate evidence for runtime claims.
   PYTHONPATH=agent python -m src.trading.capability_matrix
   pytest agent/tests/test_capability_matrix.py -q
   ```
-  Include the generated profile rows and verification evidence in the same PR.
+  Include the generated profile rows with the implementation and link the
+  verification evidence from its issue.
 
 ### Public-source health lane
 
@@ -357,24 +367,28 @@ cd agent
 /tmp/vibe-loader-health-venv/bin/python -m backtest.loader_health --output /tmp/loader-health.json
 ```
 
-Use the isolated environment so the canary's loose pins (the public loaders need
-no optional SDKs) never perturb the application's dependency range. The canary
-imports the checkout's loader code directly, without installing the full
-application dependency set.
+Use the isolated environment to keep optional SDK pins separate from the
+application's dependency range. The canary imports the checkout's loader code
+directly, without installing the full application dependency set.
 
 Each active unauthenticated network loader has a liquid canary symbol. The
-local-file loader and retired mootdx source are explicitly excluded with a
-reason; mootdx remains available through explicit source selection. Adding a public loader requires updating the
+canary catalog records why it excludes the local-file loader. Adding a public
+loader requires updating the
 canary catalog, enforced by the offline test suite. Probes bypass the loader
 cache and run with a temporary home and no inherited credentials. Each source
 has a 120-second total subprocess deadline, including two attempts, and the
-workflow has its own job deadline. Reports contain only source identifiers and
+workflow has its own job deadline. Each canary probes one host once. Reports
+contain only source identifiers and
 validation metadata, never returned bars, raw exceptions, or account settings.
 
 Missing dependencies, unavailable endpoints, connection failures, malformed
 OHLCV, and bars older than 14 days fail the health lane; none become passing
-skips. A failed lane is an investigation signal, not proof the provider itself
-is broken: runner geography, holidays and upstream changes need checking.
+skips. The one exception is a venue that refuses the runner's region: a
+loader warning carrying both HTTP 451 and "restricted location" reports
+`region_blocked` with that evidence and does not fail the lane. Any other
+failure from the same source still does. A failed lane is an investigation
+signal, not proof the provider itself is broken: holidays and upstream changes
+need checking.
 The 14-day window is a coarse freshness alarm, not a market-calendar guarantee.
 Reports are retained for 30 days. No authenticated source or broker order path
 is exercised.
