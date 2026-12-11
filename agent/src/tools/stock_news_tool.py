@@ -212,6 +212,10 @@ class StockNewsTool(BaseTool):
             return self._error(f"invalid code: {code!r}")
 
         if suffix in _YAHOO_SUFFIXES:
+            # A dotted US share class (BRK.B.US) is hyphenated on Yahoo
+            # (BRK-B); the bare-query split would collapse it to BRK.
+            if suffix == "US":
+                query = yahoo_client.map_symbol(code)
             return self._stock_via_yahoo(code, query, limit)
         return self._error(
             f"unsupported market for code {code!r}; expected a US/CA suffix "
