@@ -310,6 +310,38 @@ def source_interval(interval: str) -> str:
     return "1D" if interval in RESAMPLED_INTERVALS else interval
 
 
+def is_intraday_interval(interval: str) -> bool:
+    """Return whether *interval* is finer than one day (minute/hour bars).
+
+    Daily-and-coarser intervals (``1D``/``1W``/``1M``) carry no meaningful
+    intraday time and must be midnight-indexed to align with every other
+    loader's daily bars; minute/hour intervals keep their real timestamp.
+
+    Project convention follows the interval map: a bare trailing ``M`` is a
+    month (e.g. ``1M``) while a bare trailing lowercase ``m`` is a minute (e.g.
+    ``5m``), so case is significant for that one suffix and is NOT folded.
+
+    Args:
+        interval: Backtest interval such as ``1D``, ``1H``, ``5m`` or ``30min``.
+
+    Returns:
+        ``True`` for minute/hour granularities, ``False`` for day/week/month.
+    """
+    raw = str(interval or "1D").strip()
+    if not raw:
+        return False
+    lowered = raw.lower()
+    # Multi-letter month forms ('mo'/'mth'/'mon') are daily-coarser.
+    if lowered.endswith(("mo", "mth", "mon")):
+        return False
+    # Explicit minute spellings and hours are intraday.
+    if lowered.endswith(("min", "h")):
+        return True
+    # Bare trailing letter: lowercase 'm' = minute (intraday), uppercase
+    # 'M' = month (coarser), 'd'/'w' = day/week (coarser).
+    return raw.endswith("m")
+
+
 def resample_bars(frame: pd.DataFrame, interval: str) -> pd.DataFrame:
     """Aggregate daily bars into ``interval`` bars.
 
@@ -500,8 +532,12 @@ _LOADER_CACHE_TRUE_VALUES = {"1", "true", "yes", "on"}
 # so a frame cached by a deleted source must not be served into a build whose
 # chain no longer contains it. SEC successor/predecessor facts also extend
 # historical coverage, so panels cached without them must be rebuilt.
-_LOADER_CACHE_VERSION = 9
-_LOADER_FRAME_METADATA_ATTRS = ("quote_currency", "currency_conversion", "adjustment")
+# v11: yfinance intraday labels moved from exchange wall time to UTC bar opens
+# (#2539, #2551, #2552), and the label clock is persisted with the frame.
+_LOADER_CACHE_VERSION = 11
+_LOADER_FRAME_METADATA_ATTRS = (
+    "quote_currency", "currency_conversion", "adjustment", "timezone", "timestamp_basis",
+)
 
 
 def loader_cache_enabled() -> bool:
