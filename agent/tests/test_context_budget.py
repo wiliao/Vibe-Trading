@@ -56,6 +56,7 @@ def test_window_comes_from_the_catalog_for_the_reported_models() -> None:
     assert resolve_window("openai-codex", "gpt-6-sol")[0] == 272_000
     assert resolve_window("deepseek", "deepseek-v4-pro")[0] == 1_000_000
     assert resolve_window("openrouter", "deepseek/deepseek-v4-pro")[0] == 1_000_000
+    assert resolve_window("deepseek", "qwen4-35b-a3b-ultra")[0] == 1_048_576
 
 
 def test_window_resolution_normalizes_underscore_labels() -> None:

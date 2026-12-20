@@ -12,6 +12,11 @@
       "pattern": "^(deepseek/)?deepseek-(v4-pro|flash)$",
       "window": 1000000,
       "source": "https://api-docs.deepseek.com/quick_start/pricing — deepseek-v4-pro and deepseek-flash: context length 1M (read 2026-09-29)"
+    },
+    {
+      "pattern": "^qwen4-35b-a3b-ultra$",
+      "window": 1048576,
+      "source": "Strata on the Fedora PC (192.168.31.131:8080): GET /health max_context=1048576 and GET /v1/models context_length=1048576 (n_ctx 1048576), read 2026-12-20"
     }
   ],
   "overflow_error_patterns": [
