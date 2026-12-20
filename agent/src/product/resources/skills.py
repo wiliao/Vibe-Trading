@@ -81,17 +81,31 @@ class SkillsLoader:
         "crypto", "flow", "tool", "other",
     ]
 
-    def get_descriptions(self) -> str:
+    def get_descriptions(
+        self,
+        *,
+        allowed: frozenset[str] | None = None,
+        max_description_chars: int | None = None,
+    ) -> str:
         """Return skills grouped by category for the system prompt.
+
+        Args:
+            allowed: When not ``None``, only these skill names are listed.
+            max_description_chars: When set, truncate a description to one
+                short hint of at most this many characters.
 
         Returns:
             Grouped skill list with category headers, or a marker when no skills are loaded.
         """
-        if not self.skills:
+        skills = [
+            skill for skill in self.skills
+            if allowed is None or skill.name in allowed
+        ]
+        if not skills:
             return "(no skills)"
 
         groups: Dict[str, List[Skill]] = {}
-        for skill in self.skills:
+        for skill in skills:
             groups.setdefault(skill.category, []).append(skill)
 
         ordered_cats = [c for c in self._CATEGORY_ORDER if c in groups]
@@ -101,7 +115,13 @@ class SkillsLoader:
         for cat in ordered_cats:
             lines.append(f"\n### {cat}")
             for skill in groups[cat]:
-                lines.append(f"  - {skill.name}: {skill.description}")
+                description = " ".join(skill.description.split())
+                if max_description_chars is not None and len(description) > max_description_chars:
+                    description = (
+                        description[: max_description_chars - 1].rsplit(" ", 1)[0].rstrip()
+                        + "…"
+                    )
+                lines.append(f"  - {skill.name}: {description}")
         return "\n".join(lines)
 
     def get_content(self, name: str) -> str:
@@ -291,5 +311,4 @@ def find_sections(sections: List[SkillSection], wanted: str) -> List[SkillSectio
         if matches:
             return matches
     return []
-
 

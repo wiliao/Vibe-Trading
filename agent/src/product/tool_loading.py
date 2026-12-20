@@ -180,14 +180,24 @@ def prepare_registry(registry: ToolRegistry) -> ToolRegistry:
         A fresh deferred registry when the input is already deferred or qualifies
         for lazy loading, otherwise the input registry.
     """
-    from src.config.accessor import get_env_config
+    from copy import copy
 
+    from src.config.accessor import get_env_config
+    from src.product.capability_profiles import current_capability_profile
+
+    profile = current_capability_profile()
+    if profile.tools is not None and not isinstance(registry, DeferredToolRegistry):
+        filtered = copy(registry)
+        filtered._tools = {
+            name: tool for name, tool in registry._tools.items() if name in profile.tools
+        }
+        registry = filtered
     if isinstance(registry, DeferredToolRegistry):
         return DeferredToolRegistry(registry)
     if (
         isinstance(registry, ToolRegistry)
         and get_env_config().agent_tuning.vibe_trading_tool_loading == "lazy"
-        and len(registry) >= loading_policy()["minimum_tools"]
+        and (profile.tools is not None or len(registry) >= loading_policy()["minimum_tools"])
     ):
         return DeferredToolRegistry(registry)
     return registry

@@ -467,6 +467,9 @@ class AgentTuningConfig(_EnvBase):
     vibe_trading_tool_loading: Literal["eager", "lazy"] = Field(
         alias="VIBE_TRADING_TOOL_LOADING", default="lazy",
     )
+    vibe_trading_capability_profile: Literal["full", "equity-weekly"] = Field(
+        alias="VIBE_TRADING_CAPABILITY_PROFILE", default="full",
+    )
     vibe_trading_context_window: int | None = Field(
         alias="VIBE_TRADING_CONTEXT_WINDOW", default=None, gt=0,
     )

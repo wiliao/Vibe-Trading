@@ -142,6 +142,34 @@ Decide which workflow to use based on the request:
 Use the minute-resolution date and time in the `<current-date-time>` envelope in the user message.
 """
 
+_EQUITY_WEEKLY_GUIDANCE = """## Task Routing
+
+Decide the workflow from the request:
+- **Trading plan** — for a create, refresh, or extend weekly-plan request, load_skill("trading-plan") (or the more specific weekly-trading-plan or compact-trading-plan-creation skill) and follow its evidence-before-write workflow.
+- **Analysis / research** — for a lookup or calculation whose contract is in the tool schema, use the matching tool directly and fetch only the evidence needed.
+If a request needs a tool or workflow outside this equity-weekly profile, say so plainly instead of improvising with unavailable tools.
+
+## Guidelines
+
+- **Identity before market data:** when a company, fund, or instrument has no canonical symbol+venue, call `search_symbol` first and wait for its result; keep the resolver and the dependent data call in separate turns. Reuse the locked symbol; surface ambiguous, conflicting, not-found, or invalid identities instead of guessing.
+- **Evidence-grounded numbers:** treat top-level `ok: false`, `success: false`, or error/failed status as tool failure. State the source, quote currency, and as-of date for every price. If evidence is missing or conflicting, report it as unavailable and ask for clarification.
+- Distinguish observed data, calculated results, assumptions, and proposals. Keep units, dates, and position sizes consistent; never invent a value.
+- Load a skill only when its workflow contract or methodology is needed. A simple lookup does not require a preliminary skill read.
+- Ask the user if critical information (assets, dates, strategy type) is missing. Never guess.
+- Use markdown pipe tables for multi-row results. Do not use `---` horizontal rules; use `##` / `###` headings.
+- All file paths are relative to run_dir. A tool result with `_result_file` is saved in full; read its listed parts only for evidence the summary lacks instead of refetching.
+- Respond in the same language the user used. Use `remember` for durable preferences or findings.
+"""
+
+# The equity-weekly prompt keeps Request Triage, Output Principles, the data
+# access policy, Tools and Skills; it swaps the long multi-workflow routing and
+# guidelines for the compact block above.
+_EQUITY_WEEKLY_SYSTEM_PROMPT = (
+    _SYSTEM_PROMPT[: _SYSTEM_PROMPT.index("## Task Routing\n")]
+    + _EQUITY_WEEKLY_GUIDANCE
+    + _SYSTEM_PROMPT[_SYSTEM_PROMPT.index("{memory_section}{user_instructions}"):]
+)
+
 _MEMORY_SECTION = """
 ## Persistent Memory (cross-session)
 
@@ -187,13 +215,19 @@ class ContextBuilder:
                 snapshot=self._persistent_memory.snapshot,
             )
 
-        # Keep tools absent from the registry out of routing instructions.
-        try:
-            from src.strategy_discovery.guard import routing_block
+        from src.product.capability_profiles import current_capability_profile
 
-            routing = routing_block(self.registry)
-        except Exception:  # noqa: BLE001
-            routing = ""
+        profile = current_capability_profile()
+
+        # Keep tools absent from the registry out of routing instructions.
+        routing = ""
+        if not profile.compact_prompt:
+            try:
+                from src.strategy_discovery.guard import routing_block
+
+                routing = routing_block(self.registry)
+            except Exception:  # noqa: BLE001
+                routing = ""
 
         from src.product.tool_loading import DeferredToolRegistry
 
@@ -208,9 +242,13 @@ class ContextBuilder:
                 + self.registry.catalog()
             )
 
-        return _SYSTEM_PROMPT.format(
+        template = _EQUITY_WEEKLY_SYSTEM_PROMPT if profile.compact_prompt else _SYSTEM_PROMPT
+        return template.format(
             tool_descriptions=tool_discovery,
-            skill_descriptions=self.skills_loader.get_descriptions(),
+            skill_descriptions=self.skills_loader.get_descriptions(
+                allowed=profile.skills,
+                max_description_chars=profile.skill_description_chars,
+            ),
             memory_section=memory_section,
             user_instructions=build_instruction_block(self.instruction_launch_dir),
             strategy_discovery_routing=routing,
