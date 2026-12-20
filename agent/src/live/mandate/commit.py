@@ -249,12 +249,19 @@ def _load_proposal(broker: str, proposal_id: str) -> dict[str, Any] | None:
     return raw if isinstance(raw, dict) else None
 
 
-def _invalidate_proposal(broker: str, proposal_id: str) -> None:
-    """Delete a proposal so it can never be committed twice (idempotency)."""
+def _consume_proposal(broker: str, proposal_id: str) -> None:
+    """Claim the validated proposal once, even across API processes."""
     try:
-        _proposal_path(broker, proposal_id).unlink()
-    except (FileNotFoundError, ValueError):
-        pass
+        # Concurrent unlink calls can both report success on macOS. Only
+        # the caller that moves the source to its own private name may publish.
+        source = _proposal_path(broker, proposal_id)
+        claimed = source.with_name(f".{proposal_id}.{uuid.uuid4().hex}.claimed")
+        source.rename(claimed)
+        claimed.unlink()
+    except FileNotFoundError as exc:
+        raise CommitError("Proposal already consumed. Check the current mandate.") from exc
+    except OSError as exc:
+        raise CommitError("Cannot consume proposal. Check live storage permissions and retry.") from exc
 
 
 # ---------------------------------------------------------------------------
@@ -517,14 +524,13 @@ def commit_mandate(
         "created_at": created_iso,
         "expires_at": expires_iso,
     }
+    # Only one caller may publish. After a storage failure require a new proposal.
+    _consume_proposal(broker, proposal_id)
     # Persist evidence before authority. If the consent write fails, no mandate
     # becomes usable. If mandate publication fails afterward, the orphaned
     # consent record is harmless and useful for audit/retry diagnosis.
     _atomic_write_json(_consent_dir(broker) / f"{consent_record_id}.json", consent_record)
     _atomic_write_json(broker_dir(broker) / _MANDATE_FILENAME, mandate_doc)
-
-    # One-shot: the proposal can never be committed again.
-    _invalidate_proposal(broker, proposal_id)
 
     logger.warning(
         "live mandate committed (broker=%s, mandate_id=%s, consent=%s, ordinal=%s)",

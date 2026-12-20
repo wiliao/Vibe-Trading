@@ -579,6 +579,9 @@ def calc_metrics(
     bench_ret: Optional[pd.Series] = None,
     positions: Optional[pd.DataFrame] = None,
     turnover_series: Optional[pd.Series] = None,
+    bars_per_day: float = 1.0,
+    *,
+    nullable_sortino: bool = False,
 ) -> Dict[str, Any]:
     """Full set of performance metrics.
 
@@ -593,12 +596,20 @@ def calc_metrics(
             turnover fallback when ``turnover_series`` is not supplied.
         turnover_series: Actual per-bar execution turnover (optional). When
             supplied, it takes precedence over position-implied turnover.
+        bars_per_day: Bars per trading day, to report ``avg_holding_days`` in
+            days (24 for 1H crypto, 1/5 for weekly equity bars). The default
+            1.0 leaves it in bars, which is days for daily bars.
+        nullable_sortino: Use None in reports when Sortino is undefined.
+            Direct callers retain the historical numeric sentinel by default.
 
     Returns:
         Metrics dictionary (compatible with daily_portfolio format).
     """
     if len(equity_curve) == 0:
-        return _empty_metrics(initial_cash)
+        empty = _empty_metrics(initial_cash)
+        if nullable_sortino:
+            empty["sortino"] = None
+        return empty
 
     n = len(equity_curve)
 
@@ -663,18 +674,14 @@ def calc_metrics(
         calmar = 0.0
 
     # Sortino: zero-target downside RMS, with all return periods in the divisor.
+    sortino = None if nullable_sortino else 0.0
     if returns_finite:
         downside = port_ret[port_ret < 0]
-        downside_deviation = (
-            float(np.sqrt((downside**2).sum() / len(port_ret)))
-            if len(downside) > 0
-            else 1e-10  # Preserve the existing no-downside fallback.
-        )
-        sortino = float(port_ret.mean() / (downside_deviation + 1e-10) * np.sqrt(bpy))
-    else:
-        sortino = 0.0
-    if not np.isfinite(sortino):
-        sortino = 0.0
+        deviation = float(np.sqrt((downside**2).sum() / len(port_ret)))
+        if np.isfinite(deviation) and deviation > _DEGENERATE_DISPERSION_ATOL:
+            ratio = float(port_mean / deviation * np.sqrt(bpy))
+            if np.isfinite(ratio):
+                sortino = round(ratio, 4)
 
     trade_stats = win_rate_and_stats(trades)
 
@@ -722,7 +729,8 @@ def calc_metrics(
         if not np.isfinite(tracking_error):
             tracking_error = 0.0
         bench_var = float(aligned_bench.var()) if len(aligned_bench) > 1 else 0.0
-        if returns_finite and bench_var > 0:
+        # Variance is squared dispersion. Constant growth can leave rounding noise.
+        if returns_finite and bench_var > _DEGENERATE_DISPERSION_ATOL**2:
             covariance = float(port_ret.cov(aligned_bench))
             bench_beta = covariance / bench_var
             if not np.isfinite(bench_beta):
@@ -737,7 +745,7 @@ def calc_metrics(
         "max_drawdown": max_dd,
         "sharpe": sharpe,
         "calmar": round(calmar, 4),
-        "sortino": round(sortino, 4),
+        "sortino": sortino,
         "win_rate": trade_stats["win_rate"],
         "profit_loss_ratio": trade_stats["profit_loss_ratio"],
         "profit_factor": trade_stats["profit_factor"],

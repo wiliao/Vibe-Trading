@@ -1068,6 +1068,7 @@ class BaseEngine(ABC):
             bench_ret,
             actual_pos,
             turnover_series=realized_turnover,
+            nullable_sortino=True,
         )
         m.update(benchmark_metadata)
         if "benchmark_return" in benchmark_metadata:

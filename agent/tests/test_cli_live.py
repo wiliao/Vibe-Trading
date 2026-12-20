@@ -728,7 +728,7 @@ def _capture_on_event(captured: Dict[str, Any]):
         "src.tools.build_registry", return_value=object()
     ), patch("src.providers.chat.ChatLLM", lambda *a, **k: object()), patch(
         "src.memory.persistent.PersistentMemory",
-        lambda *a, **k: _types.SimpleNamespace(run_dir=None),
+        lambda *a, **k: None,
     ), patch(
         "src.config.loader.load_agent_config", return_value=object()
     ):

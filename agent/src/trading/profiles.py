@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 
 from src.config.paths import get_runtime_root
+from src.trading.connectors._shared import save_private_config
 from src.trading.connectors.alpaca.profiles import ALPACA_PROFILES
 from src.trading.connectors.futu.profiles import FUTU_PROFILES
 from src.trading.connectors.ibkr.profiles import IBKR_PROFILES
@@ -95,14 +96,4 @@ def load_selected_profile_id() -> str:
 def save_selected_profile_id(profile_id: str) -> Path:
     """Persist the selected trading profile id."""
     profile = profile_by_id(profile_id)
-    path = config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"selected_profile": profile.id}, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-    try:
-        path.chmod(0o600)
-    except OSError:
-        pass
-    return path
+    return save_private_config(config_path(), {"selected_profile": profile.id})

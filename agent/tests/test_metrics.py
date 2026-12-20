@@ -64,62 +64,19 @@ def _trade(
 
 
 class TestBarsPerYear:
-    def test_daily_tushare(self) -> None:
-        assert calc_bars_per_year("1D", "tushare") == 252
-
-    def test_daily_okx(self) -> None:
-        assert calc_bars_per_year("1D", "okx") == 365
-
-    def test_minute_tushare(self) -> None:
-        # 252 trading days × 240 minutes/day = 60480
-        assert calc_bars_per_year("1m", "tushare") == 252 * 240
-
-    def test_hourly_okx(self) -> None:
-        # 365 days × 24 hours/day = 8760
-        assert calc_bars_per_year("1H", "okx") == 365 * 24
-
-    def test_minute_futu(self) -> None:
-        # futu is equity (HK + A-share): same equity annualisation as akshare
-        assert calc_bars_per_year("1m", "futu") == 252 * 240
-
     def test_unknown_source(self) -> None:
         # Falls back to 252 trading days
         assert calc_bars_per_year("1D", "unknown") == 252
 
     def test_unknown_interval(self) -> None:
         # Falls back to 1 bar/day
-        assert calc_bars_per_year("2H", "tushare") == 252
-
-    # ── newly covered sources (#884) ──
+        assert calc_bars_per_year("2H", "yahoo") == 252
 
     # resampling sources (local files / paid data, default to US equity session)
 
     def test_resampling_local(self) -> None:
         assert calc_bars_per_year("1D", "local") == 252
         assert calc_bars_per_year("1m", "local") == 252 * 390
-
-    # crypto (365-day) sources
-    def test_crypto_binance(self) -> None:
-        assert calc_bars_per_year("1D", "binance") == 365
-        assert calc_bars_per_year("1m", "binance") == 365 * 1440
-        assert calc_bars_per_year("1H", "binance") == 365 * 24
-
-    # A-share equity (252-day, 240-min session) sources
-    def test_ashare_baostock(self) -> None:
-        assert calc_bars_per_year("1D", "baostock") == 252
-        assert calc_bars_per_year("1m", "baostock") == 252 * 240
-
-    def test_ashare_tencent(self) -> None:
-        assert calc_bars_per_year("1D", "tencent") == 252
-        assert calc_bars_per_year("1m", "tencent") == 252 * 240
-
-    def test_ashare_eastmoney(self) -> None:
-        assert calc_bars_per_year("1D", "eastmoney") == 252
-        assert calc_bars_per_year("1m", "eastmoney") == 252 * 240
-
-    def test_ashare_sina(self) -> None:
-        assert calc_bars_per_year("1D", "sina") == 252
-        assert calc_bars_per_year("1m", "sina") == 252 * 240
 
     # US equity (252-day, 390-min session) sources
     def test_us_yahoo(self) -> None:
@@ -148,16 +105,12 @@ class TestBarsPerYear:
         assert calc_bars_per_year("1D", "stooq") == 252
         assert calc_bars_per_year("1m", "stooq") == 252 * 390
 
-    def test_us_longbridge(self) -> None:
-        assert calc_bars_per_year("1D", "longbridge") == 252
-        assert calc_bars_per_year("1m", "longbridge") == 252 * 390
-
-    # Indian equity (252-day, 375-min session)
-    def test_india_broker(self) -> None:
-        assert calc_bars_per_year("1D", "india_broker") == 252
-        assert calc_bars_per_year("1m", "india_broker") == 252 * 375
-        assert calc_bars_per_year("5m", "india_broker") == 252 * 75
-        assert calc_bars_per_year("1H", "india_broker") == 252 * 7
+    # Fallback sources serving US/CA listings annualise on the US session.
+    def test_fallback_sources_use_us_session(self) -> None:
+        assert calc_bars_per_year("1D", "sina") == 252
+        assert calc_bars_per_year("1m", "sina") == 252 * 390
+        assert calc_bars_per_year("1D", "eastmoney") == 252
+        assert calc_bars_per_year("1m", "eastmoney") == 252 * 390
 
     # Verify the default for every VALID_SOURCES entry is not the misleading 252×1 at intraday
     def test_no_intraday_source_falls_to_default(self) -> None:
@@ -187,12 +140,12 @@ class TestBarsPerYear:
 
     def test_lowercase_hour_matches_uppercase(self) -> None:
         # Loaders accept 1h/4h after interval-map fixes; annualisation must too.
-        assert calc_bars_per_year("1h", "okx") == calc_bars_per_year("1H", "okx")
-        assert calc_bars_per_year("4h", "ccxt") == calc_bars_per_year("4H", "ccxt")
-        assert calc_bars_per_year("1h", "okx") == 365 * 24
+        assert calc_bars_per_year("1h", "yahoo") == calc_bars_per_year("1H", "yahoo")
+        assert calc_bars_per_year("4h", "yahoo") == calc_bars_per_year("4H", "yahoo")
+        assert calc_bars_per_year("1h", "yahoo") == 252 * 7
 
     def test_lowercase_day_matches_uppercase(self) -> None:
-        assert calc_bars_per_year("1d", "tushare") == calc_bars_per_year("1D", "tushare")
+        assert calc_bars_per_year("1d", "yahoo") == calc_bars_per_year("1D", "yahoo")
 
     def test_yahoo_source_aliases_yfinance(self) -> None:
         # Runner primary source for US equity is often "yahoo".
@@ -204,9 +157,7 @@ class TestBarsPerYear:
         # normalisation — regression guard for the alias layer that used to
         # skip .strip().lower() on the fallback path.
         assert calc_bars_per_year("1m", "Yahoo") == calc_bars_per_year("1m", "yahoo")
-        assert calc_bars_per_year("1m", "OKX") == calc_bars_per_year("1m", "okx")
         assert calc_bars_per_year("1m", "Yahoo") == 252 * 390
-        assert calc_bars_per_year("1m", "OKX") == 365 * 1440
 
 
 # ---------------------------------------------------------------------------
@@ -431,10 +382,10 @@ class TestCalcMetrics:
         m = calc_metrics(eq, [], 1_000_000, 252)
         assert m["final_value"] == pytest.approx(1_200_000, rel=0.01)
 
-    def test_sortino_positive_for_growth(self) -> None:
+    def test_sortino_growth_without_downside_is_undefined(self) -> None:
         eq = self._growing_equity()
         m = calc_metrics(eq, [], 1_000_000, 252)
-        assert m["sortino"] > 0
+        assert m["sortino"] == 0.0
 
     def test_calmar_positive_for_drawdown(self) -> None:
         """Growing equity with a dip should have positive Calmar."""

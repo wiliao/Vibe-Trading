@@ -821,3 +821,52 @@ def market_cap_usd(symbol: str, asset_class: AssetClass) -> float | None:
 account_balance_market_value = _account_balance_market_value
 coerce_position_rows = _coerce_position_rows
 positions_market_value = _positions_market_value
+
+
+def describe_intent(intent: OrderIntent | None) -> str | None:
+    """Summarize the order for both transports.
+
+    Args:
+        intent: Parsed order, if available.
+
+    Returns:
+        Side, size, symbol and instrument type, or None without an intent.
+    """
+    if intent is None:
+        return None
+    size = (
+        f"${intent.notional_usd:g}"
+        if intent.notional_usd is not None
+        else f"{intent.quantity:g} units"
+        if intent.quantity is not None
+        else "?"
+    )
+    return f"{intent.side} {size} {intent.symbol} ({intent.instrument_type.value})"
+
+
+def _parse_expiry(raw: str) -> datetime | None:
+    """Use the same strict ISO parser at the runner and both order gates."""
+    try:
+        expires = datetime.fromisoformat(raw)
+    except (TypeError, ValueError):
+        return None
+    if expires.tzinfo is None:
+        return expires.replace(tzinfo=timezone.utc)
+    return expires
+
+
+def mandate_expired(mandate: Mandate, now: datetime | None = None) -> bool:
+    """Return whether the mandate is past its ``expires_at`` (fail-closed).
+
+    An unparseable ``expires_at`` is treated as expired (fail-closed): a
+    live mandate with a malformed expiry must not keep trading.
+
+    Args:
+        mandate: Current trading mandate.
+        now: Optional aware runner clock, defaulting to the current UTC time.
+
+    Returns:
+        True for expired or malformed consent.
+    """
+    expires = _parse_expiry(mandate.consent.expires_at)
+    return expires is None or (now or datetime.now(timezone.utc)) >= expires
