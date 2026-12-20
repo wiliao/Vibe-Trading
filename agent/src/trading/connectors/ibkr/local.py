@@ -218,7 +218,7 @@ def check_local_status(
 
     if not report["sdk"]["installed"]:
         report["status"] = "error"
-        report["error"] = "Optional dependency missing: install with `pip install ib_async>=2.0`."
+        report["error"] = "Optional dependency missing: install with `pip install ib_async>=2.1`."
         return report
 
     try:
@@ -597,7 +597,7 @@ def _require_ib_async() -> ModuleType:
     try:
         import ib_async  # type: ignore
     except ModuleNotFoundError as exc:
-        raise IBKRDependencyError("ib_async is not installed; run `pip install ib_async>=2.0`.") from exc
+        raise IBKRDependencyError("ib_async is not installed; run `pip install ib_async>=2.1`.") from exc
     return ib_async
 
 

@@ -260,7 +260,7 @@ def cmd_connector_check(
         common.console.print(f"Target: [bold]{target.get('host')}:{target.get('port')}[/bold] ({target_state})")
         sdk = report.get("sdk", {})
         if not sdk.get("installed"):
-            common.console.print("[yellow]Missing optional dependency:[/yellow] pip install 'ib_async>=2.0'")
+            common.console.print("[yellow]Missing optional dependency:[/yellow] pip install 'ib_async>=2.1'")
         if report.get("account"):
             accounts = ", ".join(report["account"].get("accounts", [])) or "(none)"
             common.console.print(f"Accounts: [cyan]{common.rich_escape(accounts)}[/cyan]")

@@ -203,10 +203,10 @@ def test_attribution_uses_executed_reference_after_explicit_fetch_failed(tmp_pat
 def test_attribution_names_the_resolved_auto_ticker(tmp_path, monkeypatch):
     client = _client(tmp_path, monkeypatch)
     run_dir = _build_explicit_run(tmp_path, "market")
-    _write_config(run_dir, ["600519.SH"], benchmark="auto")
-    _write_metrics(run_dir, extra={"benchmark_kind": "external", "benchmark_ticker": "000300.SH"})
+    _write_config(run_dir, [SYMBOL_A], benchmark="auto")
+    _write_metrics(run_dir, extra={"benchmark_kind": "external", "benchmark_ticker": "SPY"})
     data = client.get("/runs/market/attribution").json()
-    assert data["benchmark"] == {"ticker": "000300.SH", "mode": "auto_market"}
+    assert data["benchmark"] == {"ticker": "SPY", "mode": "auto_market"}
 
 
 def test_attribution_explicit_mode_asset_class_with_cash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
