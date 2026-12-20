@@ -522,3 +522,28 @@ class TestResumeByIdDispatch:
         with patch('cli.commands.dispatch.main', return_value=1) as legacy:
             main.main(["resume", "sess_x", "extra"])
         legacy.assert_called_once()
+
+
+def test_run_agent_loads_dotenv_before_snapshotting_env_config(monkeypatch) -> None:
+    """The interactive path must not cache default allowed roots before dotenv."""
+    from cli.commands import execution
+
+    calls: list[str] = []
+
+    def _ensure_dotenv() -> None:
+        calls.append("dotenv")
+
+    class _StopAfterConfigRead(Exception):
+        pass
+
+    def _get_env_config():
+        calls.append("config")
+        raise _StopAfterConfigRead
+
+    monkeypatch.setattr("src.providers.settings._ensure_dotenv", _ensure_dotenv)
+    monkeypatch.setattr("src.config.accessor.get_env_config", _get_env_config)
+
+    with pytest.raises(_StopAfterConfigRead):
+        execution._run_agent("hi", no_rich=True)
+
+    assert calls == ["dotenv", "config"]

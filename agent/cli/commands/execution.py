@@ -204,6 +204,9 @@ def _run_agent(
     proposal_sink: common.Optional[common.Any] = None,
 ) -> dict:
     """Build AgentRuntime and execute, return result dict."""
+    # The interactive TUI skips cmd_run's preflight, so load the dotenv here
+    # before anything snapshots get_env_config() (notably allowed-root policy).
+    _ensure_cli_env()
     from src.config.accessor import get_env_config
     from src.product.tool_policy import ToolPolicy
     from src.tools import build_registry
