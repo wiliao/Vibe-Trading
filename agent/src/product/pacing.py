@@ -175,8 +175,12 @@ class TurnPacing:
 
     @staticmethod
     def _has_successful_data_result(messages: list[dict[str, Any]]) -> bool:
-        """Return whether a successful data tool result is visible."""
-        names = {"get_market_data", "technical_indicators", "get_stock_profile", "get_fundamentals", "get_financial_statements", "get_options_chain", "news_search", "web_search", "backtest"}
+        """Return whether a successful data or file/shell evidence result is visible."""
+        names = {
+            "get_market_data", "technical_indicators", "get_stock_profile",
+            "get_fundamentals", "get_financial_statements", "get_options_chain",
+            "news_search", "web_search", "backtest", "bash", "read_file",
+        }
         for message in messages:
             if message.get("role") != "tool" or message.get("name") not in names:
                 continue
@@ -184,7 +188,11 @@ class TurnPacing:
                 payload = json.loads(message.get("content", ""))
             except (TypeError, ValueError):
                 payload = None
-            if isinstance(payload, dict) and (payload.get("ok") is False or payload.get("success") is False):
+            if isinstance(payload, dict) and (
+                payload.get("ok") is False
+                or payload.get("success") is False
+                or payload.get("status") in {"error", "failed"}
+            ):
                 continue
             return True
         return False

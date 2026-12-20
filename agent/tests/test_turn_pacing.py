@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from src.product.context import ContextBuilder
+from src.product.pacing import TurnPacing
 from src.agent.runtime import AgentRuntime
 from src.product.resources.memory import WorkspaceMemory
 from src.product.resources.skills import SkillsLoader
@@ -89,8 +90,8 @@ class _ScriptedLLM:
 
     def __init__(self) -> None:
         self.responses = [
-            LLMResponse(tool_calls=[ToolCallRequest(id="c1", name="get_market_data", arguments={"symbol": "AAPL.US"})]),
-            LLMResponse(tool_calls=[ToolCallRequest(id="c2", name="get_market_data", arguments={"symbol": "MSFT.US"})]),
+            LLMResponse(tool_calls=[ToolCallRequest(id="c1", name="get_market_data", arguments={})]),
+            LLMResponse(tool_calls=[ToolCallRequest(id="c2", name="get_market_data", arguments={})]),
             LLMResponse(content="The answer is ready."),
         ]
         self.requests = []
@@ -123,3 +124,65 @@ def test_enabled_mid_turn_nudge_is_injected_after_data_without_commentary(
         for request in llm.requests
         for message in request
     )
+
+
+class _BashObservation(BaseTool):
+    name = "bash"
+    description = "Return a test shell observation."
+    parameters = {"type": "object", "properties": {"command": {"type": "string"}}}
+    is_readonly = True
+    repeatable = True
+
+    def execute(self, command: str = "echo ok", **kwargs: object) -> str:
+        return json.dumps({"status": "ok", "exit_code": 0, "stdout": "observed data"})
+
+
+class _BashScriptedLLM(_ScriptedLLM):
+    def __init__(self) -> None:
+        self.responses = [
+            LLMResponse(tool_calls=[ToolCallRequest(id="b1", name="bash", arguments={"command": "cat data"})]),
+            LLMResponse(tool_calls=[ToolCallRequest(id="b2", name="bash", arguments={"command": "cat data"})]),
+            LLMResponse(content="The answer is ready."),
+        ]
+        self.requests = []
+
+
+def test_enabled_mid_turn_nudge_accepts_successful_bash_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VIBE_TRADING_MID_TURN_NUDGE_ROUNDS", "2")
+    monkeypatch.setenv("VIBE_TRADING_WRAP_UP_NUDGE_REMAINING", "0")
+    reset_env_config()
+    registry = ToolRegistry(policy=ToolPolicy.from_config(get_env_config()))
+    registry.register(_BashObservation())
+    llm = _BashScriptedLLM()
+    loop = AgentRuntime(registry=registry, llm=llm, max_iterations=4)
+    loop.memory.run_dir = str(tmp_path)
+
+    result = loop.run("Use the shell data.")
+
+    assert result["status"] == "success"
+    trace = (Path(result["run_dir"]) / "thread.jsonl").read_text(encoding="utf-8")
+    assert '"name": "mid_turn_nudge"' in trace
+    assert any(
+        isinstance(message.get("content"), str)
+        and "Evidence is already in hand" in message["content"]
+        for request in llm.requests
+        for message in request
+    )
+
+
+def test_nudge_evidence_gate_ignores_failed_bash_results() -> None:
+    failed = {
+        "role": "tool",
+        "name": "bash",
+        "content": json.dumps({"status": "error", "exit_code": 1, "stderr": "boom"}),
+    }
+    succeeded = {
+        "role": "tool",
+        "name": "bash",
+        "content": json.dumps({"status": "ok", "exit_code": 0, "stdout": "observed data"}),
+    }
+
+    assert not TurnPacing._has_successful_data_result([failed])
+    assert TurnPacing._has_successful_data_result([succeeded])
