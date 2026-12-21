@@ -642,7 +642,7 @@
         "const": "None",
         "default": "1",
         "dest": "horizon",
-        "help": "Forward-return horizon in bars, range 1-252 (default: 1 = next-bar). h>1 computes h-bar forward returns and samples IC non-overlapping (end-anchored); 21 \u2248 monthly, the conventional horizon for fundamental factors.",
+        "help": "Forward-return horizon in bars, range 1-252 (default: 1 = next-bar). h>1 computes h-bar forward returns and samples IC non-overlapping (end-anchored); 21 ≈ monthly, the conventional horizon for fundamental factors.",
         "kind": "_StoreAction",
         "metavar": null,
         "nargs": null,
@@ -1200,7 +1200,7 @@
         "const": "True",
         "default": "False",
         "dest": "brief",
-        "help": "Print only id/theme/universe/formula_latex/notes \u2014 omit source code",
+        "help": "Print only id/theme/universe/formula_latex/notes — omit source code",
         "kind": "_StoreTrueAction",
         "metavar": null,
         "nargs": 0,
@@ -2803,6 +2803,51 @@
         ],
         "required": false,
         "type": null
+      },
+      {
+        "choices": null,
+        "const": "None",
+        "default": "None",
+        "dest": "connection_id",
+        "help": null,
+        "kind": "_StoreAction",
+        "metavar": null,
+        "nargs": null,
+        "option_strings": [
+          "--connection-id"
+        ],
+        "required": false,
+        "type": null
+      },
+      {
+        "choices": null,
+        "const": "None",
+        "default": "None",
+        "dest": "execution_cursor",
+        "help": null,
+        "kind": "_StoreAction",
+        "metavar": null,
+        "nargs": null,
+        "option_strings": [
+          "--execution-cursor"
+        ],
+        "required": false,
+        "type": null
+      },
+      {
+        "choices": null,
+        "const": "None",
+        "default": "None",
+        "dest": "symbol",
+        "help": null,
+        "kind": "_StoreAction",
+        "metavar": null,
+        "nargs": null,
+        "option_strings": [
+          "--symbol"
+        ],
+        "required": false,
+        "type": null
       }
     ],
     "description": null,
@@ -2824,7 +2869,10 @@
           "port",
           "client_id",
           "account",
-          "include_executions"
+          "include_executions",
+          "connection_id",
+          "execution_cursor",
+          "symbol"
         ],
         "title": "options"
       }

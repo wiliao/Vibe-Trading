@@ -188,12 +188,12 @@ def cmd_clear(ctx: Any = None, *args: str) -> int:  # noqa: ARG001
         console.clear()
     except Exception:  # noqa: BLE001 — clear can fail on dumb terminals
         pass
-    # Reuse startup stats so the redrawn banner shows the current counts.
+    # Resolve the current model when redrawing the banner.
     try:
-        from cli.intro import print_banner
-        from cli.main import _collect_banner_stats
+        from cli.main import _probe_model_name
+        from cli.ui.banner import print_banner
 
-        print_banner(console, **_collect_banner_stats())
+        print_banner(console, model=_probe_model_name())
     except Exception:  # noqa: BLE001
         console.print(Text("Conversation cleared.", style="dim"))
     # Start a fresh session so clearing the screen also clears model history.

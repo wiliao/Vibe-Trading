@@ -193,7 +193,9 @@ class TestMainRouting:
         project_env = tmp_path / "agent" / ".env"
         cwd_env = tmp_path / "cwd" / ".env"
         project_env.parent.mkdir(parents=True)
-        project_env.write_text("LANGCHAIN_PROVIDER=openai-codex\n", encoding="utf-8")
+        project_env.write_text(
+            "LANGCHAIN_PROVIDER=openai-codex\nLANGCHAIN_MODEL_NAME=openai-codex/gpt-6-sol\n", encoding="utf-8"
+        )
 
         monkeypatch.setattr(cli_main, "_ENV_PATH", home_env)
         monkeypatch.setattr(cli_main, "_PROJECT_ENV_PATH", project_env, raising=False)
