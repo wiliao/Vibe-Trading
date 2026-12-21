@@ -463,7 +463,7 @@ def test_rebound_host_cannot_start_live_runner(
     """DNS-rebound loopback JSON requests must not reach live-runner control."""
     monkeypatch.setenv("API_AUTH_KEY", "secret")
     monkeypatch.setattr(api_server, "_API_KEY", "secret")
-    monkeypatch.setattr(api_server, "_active_mandate_state", lambda broker: SimpleNamespace(expired=False))
+    monkeypatch.setattr(api_server, "_active_mandate_state", lambda broker: SimpleNamespace(expired=False, limits=SimpleNamespace(allowed_symbols=["AAPL"])))
 
     reached = {"factory": False}
 
@@ -499,7 +499,7 @@ def test_allowed_loopback_host_can_start_live_runner_dev_mode(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Allowed local hosts preserve the loopback dev-mode runner control path."""
-    monkeypatch.setattr(api_server, "_active_mandate_state", lambda broker: SimpleNamespace(expired=False))
+    monkeypatch.setattr(api_server, "_active_mandate_state", lambda broker: SimpleNamespace(expired=False, limits=SimpleNamespace(allowed_symbols=["AAPL"])))
 
     reached = {"factory": False}
 

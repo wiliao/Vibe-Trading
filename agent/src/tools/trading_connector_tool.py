@@ -217,6 +217,16 @@ def _overrides(kwargs: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _read_overrides(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Omit unset fields so named reads never carry placeholder overrides.
+
+    A connection-scoped read rejects every credential field present in its
+    options (the vault owns them), so explicit ``None`` placeholders for
+    unsupplied fields must never reach the service layer.
+    """
+    return {k: v for k, v in _overrides(kwargs).items() if v is not None}
+
+
 def _etoro_overrides(kwargs: dict[str, Any]) -> dict[str, Any]:
     """Build override dict for eToro tools, including optional credential overrides."""
     return {
@@ -301,10 +311,14 @@ class TradingCheckTool(BaseTool):
 
     def execute(self, **kwargs: Any) -> str:
         """Check connector readiness."""
+        from src.trading.verification import ConnectionChanged, check_summary
+
         try:
-            return _json_result(check_connection(_connection(kwargs.get("connection")), **_overrides(kwargs)))
-        except Exception as exc:  # noqa: BLE001
+            return _json_result(check_summary(check_connection, _connection(kwargs.get("connection")), **_read_overrides(kwargs)))
+        except (InvalidTradingArgument, ConnectionChanged) as exc:
             return _json_result({"status": "error", "error": str(exc)})
+        except Exception:
+            return _json_result({"status": "error", "error": "Check the profile and connection settings, then retry."})
 
 
 class TradingAccountTool(BaseTool):
@@ -319,7 +333,7 @@ class TradingAccountTool(BaseTool):
     def execute(self, **kwargs: Any) -> str:
         """Read account summary."""
         try:
-            return _json_result(get_account(_connection(kwargs.get("connection")), **_overrides(kwargs)))
+            return _json_result(get_account(_connection(kwargs.get("connection")), **_read_overrides(kwargs)))
         except Exception as exc:  # noqa: BLE001
             return _json_result({"status": "error", "error": str(exc)})
 
@@ -336,7 +350,7 @@ class TradingPositionsTool(BaseTool):
     def execute(self, **kwargs: Any) -> str:
         """Read positions."""
         try:
-            return _json_result(get_positions(_connection(kwargs.get("connection")), **_overrides(kwargs)))
+            return _json_result(get_positions(_connection(kwargs.get("connection")), **_read_overrides(kwargs)))
         except Exception as exc:  # noqa: BLE001
             return _json_result({"status": "error", "error": str(exc)})
 
@@ -365,7 +379,7 @@ class TradingOrdersTool(BaseTool):
                     _connection(kwargs.get("connection")),
                     include_executions=boolean_argument(
                         kwargs.get("include_executions", False), field="include_executions"),
-                    **_overrides(kwargs),
+                    **_read_overrides(kwargs),
                 )
             )
         except Exception as exc:  # noqa: BLE001
@@ -401,7 +415,7 @@ class TradingQuoteTool(BaseTool):
                     exchange=str(kwargs.get("exchange") or "SMART"),
                     currency=str(kwargs.get("currency") or "USD"),
                     sec_type=str(kwargs.get("sec_type") or "STK"),
-                    **_overrides(kwargs),
+                    **_read_overrides(kwargs),
                 )
             )
         except Exception as exc:  # noqa: BLE001
@@ -449,7 +463,7 @@ class TradingHistoryTool(BaseTool):
                     use_rth=boolean_argument(kwargs.get("use_rth", True), field="use_rth"),
                     period=str(kwargs.get("period") or "1d"),
                     limit=int(kwargs.get("limit") or 90),
-                    **_overrides(kwargs),
+                    **_read_overrides(kwargs),
                 )
             )
         except Exception as exc:  # noqa: BLE001

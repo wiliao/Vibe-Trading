@@ -112,6 +112,9 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     _add_connector_profile_arg(connector_orders)
     _add_connector_local(connector_orders)
     connector_orders.add_argument("--include-executions", action="store_true")
+    connector_orders.add_argument("--connection-id", default=None)
+    connector_orders.add_argument("--execution-cursor", default=None)
+    connector_orders.add_argument("--symbol", default=None)
 
     connector_quote = connector_subparsers.add_parser("quote", help="Read a quote snapshot")
     connector_quote.add_argument("symbol")

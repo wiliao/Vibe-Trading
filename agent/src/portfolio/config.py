@@ -141,6 +141,27 @@ def source_catalog(
     return rows
 
 
+class InvalidPortfolioScope(ValueError):
+    """The selected accounts or cash scope cannot be interpreted safely."""
+
+
+def validate_scope_flags(sources: list[dict[str, Any]]) -> None:
+    """Check all switches before migrating legacy sources or opening imports.
+
+    Args:
+        sources: Raw portfolio settings rows.
+
+    Raises:
+        InvalidPortfolioScope: A switch is not a JSON boolean.
+    """
+    for source in sources:
+        if not isinstance(source, dict):
+            raise InvalidPortfolioScope("Each portfolio source must be an object in portfolio.json.")
+        for field in ("enabled", "include_cash"):
+            if type(source.get(field, True)) is not bool:
+                raise InvalidPortfolioScope(f"Set {field} in portfolio.json to true or false without quotes.")
+
+
 def parse_settings(
     payload: dict[str, Any],
     connection_store: ConnectionStore | None = None,
@@ -161,6 +182,10 @@ def parse_settings(
             a label, or a referenced profile's eligibility is invalid.
     """
     store = connection_store or ConnectionStore()
+    raw_sources = payload.get("sources")
+    if not isinstance(raw_sources, list):
+        raise ValueError("sources must be a list")
+    validate_scope_flags(raw_sources)
     currency = str(payload.get("display_currency") or "USD").strip().upper()
     if not is_iso_currency(currency):
         raise ValueError(f"display_currency is not a valid ISO-4217 code: {currency}")
@@ -170,9 +195,6 @@ def parse_settings(
             f"display_currency {currency} has no production FX rate; choose one of: {supported}"
         )
 
-    raw_sources = payload.get("sources")
-    if not isinstance(raw_sources, list):
-        raise ValueError("sources must be a list")
     if len(raw_sources) > 50:
         raise ValueError("at most 50 portfolio sources are allowed")
 

@@ -9,9 +9,12 @@ from copy import deepcopy
 from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
-from pydantic import BaseModel, Field, StrictFloat, StrictInt
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, StrictBool, StrictFloat, StrictInt
 
 from src.api.security import require_auth, require_settings_write_auth
+from src.trading.connections import DuplicateConnectionId
+from src.portfolio.config import InvalidPortfolioScope
 from src.portfolio.service import PortfolioService
 
 _REFRESH_LOCK = threading.Lock()
@@ -38,9 +41,9 @@ class PortfolioSourceRequest(BaseModel):
     connection_id: str
     source_kind: str = "connection"
     label: str
-    enabled: bool = True
+    enabled: StrictBool = True
     order: int = 0
-    include_cash: bool = True
+    include_cash: StrictBool = True
 
 
 class PortfolioSettingsRequest(BaseModel):
@@ -138,6 +141,18 @@ def register_portfolio_routes(app: FastAPI) -> None:
     Args:
         app: The FastAPI application to mount the routes on.
     """
+
+    @app.exception_handler(InvalidPortfolioScope)
+    async def _invalid_scope(_request, exc):
+        return JSONResponse(status_code=422, content={
+            "detail": {"code": "invalid_portfolio_scope", "message": str(exc)},
+        })
+
+    @app.exception_handler(DuplicateConnectionId)
+    async def _ambiguous_connection(_request, exc):
+        return JSONResponse(status_code=422, content={
+            "detail": {"code": "duplicate_connection_id", "message": str(exc)},
+        })
 
     def service(*, progress: bool = False) -> PortfolioService:
         return PortfolioService(
@@ -279,6 +294,9 @@ def register_portfolio_routes(app: FastAPI) -> None:
 
     @app.get("/api/portfolio/history", dependencies=[Depends(require_auth)])
     def portfolio_history(limit: int = Query(180, ge=1, le=2000)):
+        # Reading the persisted selection first keeps a corrupt scope file from
+        # being served as history; the load raises InvalidPortfolioScope.
+        service().settings()
         return {"status": "ok", "history": service().history(limit)}
 
     @app.get("/api/portfolio/analysis-context", dependencies=[Depends(require_auth)])

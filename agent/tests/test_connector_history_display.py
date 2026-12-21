@@ -49,3 +49,12 @@ def test_history_does_not_print_bars_outside_the_limit(monkeypatch) -> None:
     assert "2026-01-36" in text
     assert "2026-01-40" in text
     assert "2026-01-01" not in text
+
+
+def test_connector_history_keeps_numeric_time_and_zero_volume(monkeypatch):
+    text = _run(monkeypatch, [{"time": 1750000000, "volume": 0}, {"time": "", "timestamp": "2026-01-03T00:00:00Z"}], 2)
+    assert "2026-01-03T00:00:00Z" in text
+    assert next(line for line in text.splitlines() if "1750000000" in line).split() == ["1750000000", "0"]
+
+
+
