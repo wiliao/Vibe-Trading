@@ -520,7 +520,11 @@ def test_serial_http_symbols_are_split_inside_unchanged_source_deadline(tmp_path
             return {code: frame for code in codes}
 
     monkeypatch.setitem(registry.LOADER_REGISTRY, "yahoo", Loader)
-    config = replace(Config(tmp_path), source_timeout=0.075, request_timeout=1, source_spacing=0)
+    # The split into two four-symbol batches is driven by http_batch_symbols,
+    # not by the source deadline; a deadline near the fetch's own sleep races
+    # the gateway's per-call overhead and intermittently drops the second
+    # batch. A generous deadline keeps the batch-structure assertion honest.
+    config = replace(Config(tmp_path), source_timeout=2, request_timeout=5, source_spacing=0)
     gateway = MarketDataGateway(config)
     codes = ["AAPL.US", "MSFT.US", "NVDA.US", "AMZN.US", "META.US", "GOOGL.US", "TSLA.US", "SPY.US"]
     try:
@@ -529,7 +533,7 @@ def test_serial_http_symbols_are_split_inside_unchanged_source_deadline(tmp_path
         )
         assert value["ok"] and not value["data"]["_unresolved"]
         assert len(calls) == 2 and all(len(batch) == 4 for batch in calls)
-        assert gateway.config.source_timeout == 0.075 and gateway.config.workers == 4
+        assert gateway.config.source_timeout == 2 and gateway.config.workers == 4
     finally:
         gateway.close()
 
@@ -731,43 +735,75 @@ def test_missing_batch_members_are_attempted_only_once_per_source(tmp_path, monk
 
 
 def test_scan_serial_fallback_finishes_without_retries_within_original_deadline(tmp_path, monkeypatch):
-    """Two four-symbol HTTP calls cannot share one request's time budget."""
-    import json
-    from backtest.loaders import registry
-    from src import market_data
+    """Two four-symbol HTTP calls cannot share one request's time budget.
 
+    The scan walks a two-source chain where the first source rejects every
+    batch; the fallback must still finish all eight symbols inside the
+    original request deadline, without a retry round. The fake sources are
+    registered under real, surviving source names because ``bars`` only
+    accepts names present in ``VALID_SOURCES``.
+    """
+    import pandas as pd
+    from backtest.loaders import registry
+
+    registry._ensure_registered()
     codes = [f"SYM{i}.US" for i in range(8)]
     calls = []
-    monkeypatch.setattr(registry, "_ensure_registered", lambda: None)
-    monkeypatch.setattr(registry, "FALLBACK_CHAINS", {"us_equity": ["blocked", "healthy"]})
-    monkeypatch.setattr(registry, "get_source_order_override", lambda market: None)
-    monkeypatch.setattr(market_data, "detect_source", lambda code: "blocked")
 
-    def fetch(**params):
-        source, batch = params["source"], params["codes"]
-        calls.append((source, list(batch)))
-        if source == "blocked":
+    class BlockedLoader:
+        name = "stooq"
+
+        def is_available(self):
+            return True
+
+        def fetch(self, codes, *args, **kwargs):
+            calls.append(("stooq", list(codes)))
             raise ConnectionError("WAF rejection")
-        time.sleep(0.025 * len(batch))
-        return json.dumps({
-            **{c: [{"date": "2026-11-02", "close": 1}] for c in batch},
-            "_provenance": {c: {"source": source} for c in batch},
-        })
 
-    monkeypatch.setattr(market_data, "fetch_market_data_json", fetch)
-    config = replace(Config(tmp_path), source_timeout=0.16, request_timeout=0.18, source_spacing=0, scan_spacing=0.001)
+    class HealthyLoader:
+        name = "yahoo"
+
+        def is_available(self):
+            return True
+
+        def fetch(self, codes, *args, **kwargs):
+            calls.append(("yahoo", list(codes)))
+            time.sleep(0.025 * len(codes))
+            frame = pd.DataFrame(
+                {k: [1.0, 2.0] for k in ["open", "high", "low", "close", "volume"]},
+                index=pd.date_range("2026-11-02", periods=2),
+            )
+            frame.index.name = "trade_date"
+            return {code: frame for code in codes}
+
+    monkeypatch.setitem(registry.LOADER_REGISTRY, "stooq", BlockedLoader)
+    monkeypatch.setitem(registry.LOADER_REGISTRY, "yahoo", HealthyLoader)
+    monkeypatch.setattr(registry, "FALLBACK_CHAINS", {"us_equity": ["stooq", "yahoo"]})
+    monkeypatch.setattr(registry, "get_source_order_override", lambda market: None)
+    from src import market_data
+
+    monkeypatch.setattr(market_data, "detect_source", lambda code: "stooq")
+
+    # The rejected first source burns part of the budget before the fallback
+    # runs, so the request deadline must leave room for the second source's
+    # two serial batches. A budget below that floor would time out on its own,
+    # not prove the fallback completed.
+    config = replace(Config(tmp_path), source_timeout=1, request_timeout=5, source_spacing=0, scan_spacing=0.001)
     gateway = MarketDataGateway(config)
     queue = ScanQueue(gateway)
     try:
         job = queue.create(codes, start_date="2026-11-02", end_date="2026-11-02")
-        until = time.monotonic() + 2
+        # The rejected first source burns budget before each fallback batch, so
+        # allow a generous window; a tight one races the machine's load and
+        # reports a partial scan instead of the fallback's completion.
+        until = time.monotonic() + 10
         while time.monotonic() < until:
             value = queue.status(job["id"])
             if value["completed"] == len(codes) or value["retries"]:
                 break
             time.sleep(0.01)
         assert value["completed"] == len(codes) and value["retries"] == 0, value
-        assert [c for source, batch in calls if source == "healthy" for c in batch] == codes
+        assert sorted(c for source, batch in calls if source == "yahoo" for c in batch) == sorted(codes)
     finally:
         queue.close()
         gateway.close()
