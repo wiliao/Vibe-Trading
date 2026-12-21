@@ -65,7 +65,7 @@ def test_refresh_uses_each_ibkr_connections_endpoint_for_account_positions_and_q
     service = PortfolioService(
         PortfolioStore(tmp_path / "portfolio.sqlite3"),
         settings_store=settings,
-        fx_fetcher=lambda: (Decimal("7.2"), Decimal("7.8"), "2026-08-09T00:00:00+00:00"),
+        fx_fetcher=lambda: (Decimal("1.38"), "2026-08-09T00:00:00+00:00"),
     )
     snapshot = service.refresh()
     assert snapshot["complete"] is True

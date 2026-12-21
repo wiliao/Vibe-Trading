@@ -100,6 +100,7 @@ def _mandate(**caps_overrides: Any) -> Mandate:
         hard_caps=HardCaps(**caps),
         universe=UniverseConstraint(
             asset_classes=(AssetClass.US_EQUITY, AssetClass.US_ETF),
+            allowed_symbols=("AAPL",),
             min_market_cap_usd=None,
             min_avg_daily_volume_usd=None,
             exclude_symbols=("GME",),
@@ -129,6 +130,7 @@ def _write_mandate(live_runtime: Path, mandate: Mandate) -> None:
         },
         "universe": {
             "asset_classes": [a.value for a in mandate.universe.asset_classes],
+            "allowed_symbols": list(mandate.universe.allowed_symbols),
             "min_market_cap_usd": mandate.universe.min_market_cap_usd,
             "min_avg_daily_volume_usd": mandate.universe.min_avg_daily_volume_usd,
             "exclude_symbols": list(mandate.universe.exclude_symbols),

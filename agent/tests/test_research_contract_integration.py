@@ -152,6 +152,6 @@ def test_cli_can_explicitly_label_research_mode():
 
     parser = argparse.ArgumentParser()
     add_subparser(parser.add_subparsers())
-    args = parser.parse_args(["alpha", "bench", "--zoo", "alpha101", "--universe", "csi300",
+    args = parser.parse_args(["alpha", "bench", "--zoo", "alpha101", "--universe", "sp500",
                               "--period", "2024-2024", "--research-mode", "locked"])
     assert args.research_mode == "locked"

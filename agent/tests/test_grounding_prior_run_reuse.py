@@ -108,7 +108,7 @@ def test_rows_read_from_a_prior_table_ground_only_what_was_shown(reuse) -> None:
         "target_positions",
         "read-w",
         max_rows=2,
-        columns=["timestamp", "000001.SZ"],
+        columns=["timestamp", "SHOP.TO"],
     )
     assert page["returned_rows"] == 2
     table = f"{REF}/artifacts/target_positions.csv"
@@ -165,7 +165,7 @@ def test_identically_named_runs_in_other_allowed_roots_keep_distinct_scopes(reus
 def test_table_changed_or_unlisted_in_the_manifest_is_not_registered(reuse) -> None:
     ledger, prior = reuse
     changed = prior / "rp" / "artifacts" / "target_positions.csv"
-    changed.write_text("timestamp,000001.SZ\n2024-01-02,0.4567\n", encoding="utf-8")
+    changed.write_text("timestamp,SHOP.TO\n2024-01-02,0.4567\n", encoding="utf-8")
     card = json.loads((prior / "ew" / "run_card.json").read_text(encoding="utf-8"))
     card["artifacts"] = [
         e for e in card["artifacts"] if e["path"] != "artifacts/target_positions.csv"

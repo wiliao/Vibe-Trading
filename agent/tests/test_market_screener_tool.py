@@ -95,7 +95,7 @@ class TestSuccessEnvelope:
         with patch(
             "src.tools.market_screener_tool.get_json", return_value=_CLIST_PAYLOAD
         ) as mock_get:
-            MarketScreenerTool().execute(market="a", sort_by="change_pct", top_n=5)
+            MarketScreenerTool().execute(market="us", sort_by="change_pct", top_n=5)
 
         assert mock_get.call_args.kwargs["params"]["fltt"] == "2"
 

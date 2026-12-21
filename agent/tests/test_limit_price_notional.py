@@ -25,7 +25,9 @@ from tests import robinhood_mcp_helpers as rh
 
 
 def _connector(last: float):
-    return SimpleNamespace(get_quote=lambda symbol, config=None: {"quote": {"last": last}})
+    return SimpleNamespace(get_quote=lambda symbol, config=None: {
+        "status": "ok", "symbol": symbol, "quote": {"last": last},
+    })
 
 
 def _intent(limit_price: float | None, side: str = "buy") -> OrderIntent:
@@ -129,6 +131,7 @@ def _write_mandate(live_runtime: Path, *, max_order_notional_usd: float) -> None
         },
         "universe": {
             "asset_classes": ["us_equity", "us_etf"],
+            "allowed_symbols": ["AAPL"],
             "min_market_cap_usd": None,
             "min_avg_daily_volume_usd": None,
             "exclude_symbols": [],
