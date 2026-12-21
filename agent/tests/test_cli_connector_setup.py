@@ -53,25 +53,23 @@ def test_connector_setup_prompts_locally_and_never_writes_secrets_to_registry(
     store = ConnectionStore(tmp_path / "connections.json", credential_store=credentials)
     monkeypatch.setattr(connections, "ConnectionStore", lambda: store)
     monkeypatch.setattr(service, "check_connection", lambda *args, **kwargs: {"status": "ok"})
-    answers = iter(("key-value", "secret-value", "passphrase-value"))
+    answers = iter(("key-value", "secret-value"))
     monkeypatch.setattr(_cmd_common.Prompt, "ask", lambda *args, **kwargs: next(answers))
 
     result = _cmd_connectors.cmd_connector_setup(
-        "okx-live-sdk-readonly",
-        connection_id="main-okx",
-        label="Main OKX",
+        "alpaca-live-sdk-readonly",
+        connection_id="main-alpaca",
+        label="Main Alpaca",
     )
 
     assert result == _cmd_common.EXIT_SUCCESS
-    assert credentials.load("main-okx", ("api_key", "api_secret", "passphrase")) == {
+    assert credentials.load("main-alpaca", ("api_key", "secret_key")) == {
         "api_key": "key-value",
-        "api_secret": "secret-value",
-        "passphrase": "passphrase-value",
+        "secret_key": "secret-value",
     }
     registry = (tmp_path / "connections.json").read_text(encoding="utf-8")
     assert "key-value" not in registry
     assert "secret-value" not in registry
-    assert "passphrase-value" not in registry
 
 
 def test_connector_setup_saves_the_endpoint_used_by_the_agent_read_path(tmp_path, monkeypatch):

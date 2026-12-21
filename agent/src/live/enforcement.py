@@ -519,6 +519,14 @@ def check_mandate(
             detail=f"{symbol} is on the mandate exclude list",
         )
 
+    if symbol not in universe.allowed_symbols:
+        return _breach(
+            broker=broker, remote_tool=remote_tool, intent=intent,
+            kind=BREACH_KIND_UNIVERSE, limit="allowed_symbols",
+            limit_value=0.0, attempted_value=0.0,
+            detail=f"{symbol} is outside the approved symbols. Review a new mandate.",
+        )
+
     # 2. Instrument-type allowance (empty == deny all, fail-closed).
     if intent.instrument_type not in caps.allowed_instruments:
         return _breach(
@@ -575,6 +583,11 @@ def check_mandate(
         symbol=symbol,
         signed_order_notional=signed_order,
     )
+    # A pending order may never fill. Never net it against existing or
+    # proposed trades, even on retail netting accounts.
+    if broker in {"tiger", "futu", "alpaca"} and post_exposure is not None and isinstance(positions, dict):
+        reserve = _as_float(positions.get("pending_usd", 0))
+        post_exposure = post_exposure + reserve if reserve is not None and reserve >= 0 else None
     if post_exposure is None:
         return _breach(
             broker=broker, remote_tool=remote_tool, intent=intent,
@@ -824,13 +837,13 @@ positions_market_value = _positions_market_value
 
 
 def describe_intent(intent: OrderIntent | None) -> str | None:
-    """Summarize the order for both transports.
+    """Format the normalized order for both SDK and MCP audit records.
 
     Args:
         intent: Parsed order, if available.
 
     Returns:
-        Side, size, symbol and instrument type, or None without an intent.
+        A description of the size and instrument, or None for an unparsed order.
     """
     if intent is None:
         return None
@@ -842,31 +855,3 @@ def describe_intent(intent: OrderIntent | None) -> str | None:
         else "?"
     )
     return f"{intent.side} {size} {intent.symbol} ({intent.instrument_type.value})"
-
-
-def _parse_expiry(raw: str) -> datetime | None:
-    """Use the same strict ISO parser at the runner and both order gates."""
-    try:
-        expires = datetime.fromisoformat(raw)
-    except (TypeError, ValueError):
-        return None
-    if expires.tzinfo is None:
-        return expires.replace(tzinfo=timezone.utc)
-    return expires
-
-
-def mandate_expired(mandate: Mandate, now: datetime | None = None) -> bool:
-    """Return whether the mandate is past its ``expires_at`` (fail-closed).
-
-    An unparseable ``expires_at`` is treated as expired (fail-closed): a
-    live mandate with a malformed expiry must not keep trading.
-
-    Args:
-        mandate: Current trading mandate.
-        now: Optional aware runner clock, defaulting to the current UTC time.
-
-    Returns:
-        True for expired or malformed consent.
-    """
-    expires = _parse_expiry(mandate.consent.expires_at)
-    return expires is None or (now or datetime.now(timezone.utc)) >= expires

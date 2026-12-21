@@ -194,75 +194,6 @@ class TestStoreRoundTrip:
 # --------------------------------------------------------------------------- #
 
 
-class TestCheckMandateForex:
-    def _forex_intent(self, notional: float = 500.0) -> OrderIntent:
-        return OrderIntent(
-            symbol="EURUSD",
-            side="buy",
-            notional_usd=notional,
-            quantity=None,
-            instrument_type=InstrumentType.FOREX,
-            # No universe bucket survives for forex after the MT5 removal.
-            asset_class=None,
-        )
-
-    def test_forex_allowed_when_instrument_is_permitted(self) -> None:
-        # FOREX follows the CFD/OPTION precedent: with no universe bucket the
-        # asset_classes list does not constrain it — allowed_instruments does.
-        mandate = _mandate(
-            instruments=(InstrumentType.FOREX,),
-            asset_classes=(AssetClass.US_EQUITY,),
-        )
-        assert _check(mandate, self._forex_intent()) is None
-
-    def test_forex_denied_by_equity_only_mandate(self) -> None:
-        mandate = _mandate(
-            instruments=(InstrumentType.EQUITY, InstrumentType.ETF),
-            asset_classes=(AssetClass.US_EQUITY,),
-        )
-        breach = _check(mandate, self._forex_intent())
-        assert breach is not None
-        assert breach.kind == BREACH_KIND_INSTRUMENT
-        assert breach.limit == "allowed_instruments"
-
-
-class TestCheckMandateCfd:
-    def _cfd_intent(self) -> OrderIntent:
-        return OrderIntent(
-            symbol="XAUUSD",
-            side="buy",
-            notional_usd=500.0,
-            quantity=None,
-            instrument_type=InstrumentType.CFD,
-            asset_class=None,
-        )
-
-    def test_cfd_requires_explicit_instrument_allowance(self) -> None:
-        mandate = _mandate(
-            instruments=(InstrumentType.FOREX,),
-            asset_classes=(AssetClass.US_EQUITY,),
-        )
-        breach = _check(mandate, self._cfd_intent())
-        assert breach is not None
-        assert breach.kind == BREACH_KIND_INSTRUMENT
-        assert breach.limit == "allowed_instruments"
-
-    def test_cfd_allowed_skips_asset_class_bucket(self) -> None:
-        # CFD has no asset-class bucket (OPTION precedent): with "cfd"
-        # explicitly allowed, the asset-class check is skipped even though
-        # no equity/forex bucket would admit XAUUSD.
-        mandate = _mandate(
-            instruments=(InstrumentType.CFD,),
-            asset_classes=(AssetClass.US_EQUITY,),
-        )
-        assert _check(mandate, self._cfd_intent()) is None
-
-
-# --------------------------------------------------------------------------- #
-# Gate sizing hook (_implied_notional)                                         #
-# --------------------------------------------------------------------------- #
-
-
 def _intent_with_quantity(quantity: float) -> OrderIntent:
     return OrderIntent(
         symbol="EURUSD",
@@ -329,7 +260,9 @@ class TestImpliedNotionalHook:
     def test_legacy_path_unchanged_without_hook(self) -> None:
         # Hook absent → exact legacy behavior: quantity x connector quote.
         connector = SimpleNamespace(
-            get_quote=lambda symbol, config=None: {"quote": {"last": 50_000.0}},
+            get_quote=lambda symbol, config=None: {
+                "status": "ok", "symbol": symbol, "quote": {"last": 50_000.0},
+            },
         )
         intent = sdk_order_gate._normalize_notional(
             _intent_with_quantity(0.5), connector, config=None

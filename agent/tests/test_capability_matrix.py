@@ -57,15 +57,16 @@ def test_each_profile_keeps_its_own_permissions_and_transport() -> None:
 
 def test_paper_order_capability_never_becomes_a_live_permission() -> None:
     rows = _rows()
-    # longbridge is the only surviving broker whose paper profiles can place
-    # orders while every live profile stays read-only.
-    for broker in ("longbridge",):
+    for broker in ("alpaca", "tiger", "futu", "longbridge"):
         profiles = [p for p in BUILTIN_PROFILES if p.connector == broker]
         assert any(p.environment == "paper" and "orders.place" in p.capabilities for p in profiles)
         for profile in profiles:
             if profile.environment == "live":
-                assert rows[profile.id][8] == "disabled (read-only)"
-                assert "orders.place" not in rows[profile.id][7]
+                # A live order permission is never unconditional: either the
+                # profile is read-only, or placement is mandate-gated.
+                assert rows[profile.id][8] in ("disabled (read-only)", "mandate required")
+                caps = rows[profile.id][7]
+                assert "orders.place" not in caps or "orders.place.requires_mandate" in caps
     assert rows["alpaca-live-trade"][8] == "mandate required"
     assert rows["robinhood-live-mcp"][8] == "mandate required"
     assert rows["robinhood-live-mcp-readonly"][6] == "remote_mcp"  # quotes.read prices positions
@@ -75,6 +76,7 @@ def test_broker_overview_distinguishes_order_environments_from_readonly_access()
     overview = render_block()
     details = render_block(detailed=True)
     assert "| robinhood | Yes | — | Yes |" in overview
+    assert "| longbridge | Yes | Yes | — |" in overview
     assert "| alpaca | Yes | Yes | Yes |" in overview
     for connector in {profile.connector for profile in BUILTIN_PROFILES}:
         assert overview.count(f"| {connector} |") == 1

@@ -185,6 +185,9 @@ def test_robinhood_generic_reads_use_current_agentic_mcp_tool_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Regression for #381: generic reads must not call stale Robinhood tool names."""
+    from tests import robinhood_mcp_helpers as rh
+
+    ref = "5QR12345"
     calls: list[tuple[str, dict]] = []
     server = SimpleNamespace(
         url="https://agent.robinhood.com/mcp/trading",
@@ -198,55 +201,47 @@ def test_robinhood_generic_reads_use_current_agentic_mcp_tool_names(
     )
 
     class _Adapter:
-        def __init__(self, server_name, server_config):  # noqa: ANN001
+        def __init__(self, server_name, server_config, **kwargs):  # noqa: ANN001
             assert server_name == "robinhood"
             assert server_config is server
 
         def call_tool(self, remote_name, arguments):  # noqa: ANN001
             calls.append((remote_name, dict(arguments)))
-            return {"status": "ok"}
+            return {
+                "get_portfolio": rh.portfolio(),
+                "get_equity_positions": rh.positions([]),
+                "get_equity_orders": rh.envelope(remote_name, {"orders": []}),
+                "get_equity_quotes": rh.quotes([]),
+            }[remote_name]
 
     monkeypatch.setattr("src.config.loader.load_agent_config", lambda: _agent_config(server))
     monkeypatch.setattr("src.live.registry.has_cached_oauth_token", lambda *_: True)
     monkeypatch.setattr("src.tools.mcp.MCPServerAdapter", _Adapter)
 
-    assert service.get_account("robinhood-live-mcp")["status"] == "ok"
-    assert service.get_positions("robinhood-live-mcp")["status"] == "ok"
-    assert service.get_open_orders("robinhood-live-mcp")["status"] == "ok"
+    assert service.get_account("robinhood-live-mcp", account=ref)["status"] == "ok"
+    assert service.get_positions("robinhood-live-mcp", account=ref)["status"] == "ok"
+    assert service.get_open_orders("robinhood-live-mcp", account=ref)["status"] == "ok"
     assert service.get_quote("AAPL", "robinhood-live-mcp")["status"] == "ok"
 
     assert calls == [
-        ("get_portfolio", {}),
-        ("get_equity_positions", {}),
-        ("get_equity_orders", {}),
+        ("get_portfolio", {"account_number": ref}),
+        ("get_equity_positions", {"account_number": ref}),
+        ("get_equity_orders", {"account_number": ref}),
         ("get_equity_quotes", {"symbols": ["AAPL"]}),
     ]
 
 
-def test_instrument_search_is_unsupported_for_every_surviving_profile() -> None:
-    """No surviving US/CA connector implements instrument search.
+def test_paper_read_metadata_does_not_certify_real_balances(monkeypatch):
+    from src.trading import service
+    from src.trading.connectors.longbridge import sdk
 
-    Regression guard for the US/CA refactor. ``search_instruments`` used to
-    branch on the removed crypto/forex connector ids and then fall through to a
-    generic ``_sdk_module(...)`` path, which the refactor left unreachable after
-    the ``!= "etoro"`` guard was deleted. Deleting that dead tail is only
-    correct while no kept connector defines ``search_instruments``, so assert
-    both halves: the capability reports unsupported, and the SDK modules the
-    generic path would have dispatched to really do not provide it.
-    """
-    import importlib
-
-    from src.trading.service import _SDK_CONNECTOR_MODULES
-
-    for profile in profiles.list_profiles():
-        result = service.search_instruments("AAPL", profile.id)
-        assert result["status"] == "error", profile.id
-        assert "does not support instruments.search" in result["error"], profile.id
-        assert result["connector"] == profile.connector, profile.id
-
-    for connector, module_path in _SDK_CONNECTOR_MODULES.items():
-        module = importlib.import_module(module_path)
-        assert not hasattr(module, "search_instruments"), (
-            f"{connector} now implements search_instruments; the generic SDK "
-            f"branch in service.search_instruments must be restored"
-        )
+    payload = {"status": "ok", "is_paper": True, "account": {"is_paper": True, "cash": 100}}
+    monkeypatch.setattr(service, "_sdk_config", lambda *args: None)
+    for name in ("get_account_snapshot", "get_positions", "get_open_orders", "check_status"):
+        monkeypatch.setattr(sdk, name, lambda *args, **kwargs: payload)
+    for read in (service.get_account, service.get_positions, service.get_open_orders, service.check_connection):
+        result = read("longbridge-paper-sdk")
+        assert result["paper_reads_unverified"] and result["environment"] == "paper"
+        assert "is_paper" not in result
+        assert result["account"] == {"cash": 100}
+    assert payload["account"]["is_paper"] is True

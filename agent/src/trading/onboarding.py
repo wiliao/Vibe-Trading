@@ -119,7 +119,7 @@ def onboarding_for_profile(profile: TradingProfile) -> ConnectorOnboarding:
     if profile.transport == "remote_mcp":
         return ConnectorOnboarding(
             auth_type="oauth",
-            test_operation="account.read",
+            test_operation="account.read" if "account.read" in profile.capabilities else "quotes.read",
             setup_hint="Authorize through the connector OAuth flow.",
         )
     if profile.transport == "local_tws":
@@ -128,6 +128,16 @@ def onboarding_for_profile(profile: TradingProfile) -> ConnectorOnboarding:
             dependency="ib_async",
             install_command='pip install "vibe-trading-ai[ibkr]"',
             setup_hint="Start TWS or IB Gateway and enable its local API socket.",
+        )
+    if profile.connector == "zerodha" and profile.readonly:
+        return ConnectorOnboarding(
+            auth_type="api_key",
+            credential_fields=(
+                _field("api_key", "Kite API Key"),
+                _field("access_token", "Kite Access Token"),
+            ),
+            dependency="kiteconnect",
+            install_command='pip install "vibe-trading-ai[zerodha]" keyring',
         )
     return _BUILTIN.get(
         profile.connector,

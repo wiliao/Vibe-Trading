@@ -11,6 +11,7 @@ import math
 from typing import Any
 
 from src.agent.tools import BaseTool
+from src.tools._arguments import boolean_argument
 from src.trading.profiles import (
     list_profiles,
     load_selected_profile_id,
@@ -362,7 +363,8 @@ class TradingOrdersTool(BaseTool):
             return _json_result(
                 get_open_orders(
                     _connection(kwargs.get("connection")),
-                    include_executions=bool(kwargs.get("include_executions", False)),
+                    include_executions=boolean_argument(
+                        kwargs.get("include_executions", False), field="include_executions"),
                     **_overrides(kwargs),
                 )
             )
@@ -444,7 +446,7 @@ class TradingHistoryTool(BaseTool):
                     duration=str(kwargs.get("duration") or "30 D"),
                     bar_size=str(kwargs.get("bar_size") or "1 day"),
                     what_to_show=str(kwargs.get("what_to_show") or "TRADES"),
-                    use_rth=bool(kwargs.get("use_rth", True)),
+                    use_rth=boolean_argument(kwargs.get("use_rth", True), field="use_rth"),
                     period=str(kwargs.get("period") or "1d"),
                     limit=int(kwargs.get("limit") or 90),
                     **_overrides(kwargs),

@@ -279,7 +279,7 @@ def test_a_missing_total_value_is_an_error_not_a_zero_account(tmp_path, broker: 
 
 def test_the_connection_store_refuses_an_account_on_a_profile_that_takes_none(tmp_path) -> None:
     store = ConnectionStore(tmp_path / "connections.json")
-    store.ensure("ibkr", "ibkr-live-local-readonly", "IBKR")
+    store.ensure("ibkr", "ibkr-live-official-mcp-readonly", "IBKR MCP")
 
     with pytest.raises(ValueError, match="does not take an account"):
         store.select_account("ibkr", "U1234")
