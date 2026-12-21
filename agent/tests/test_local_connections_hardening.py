@@ -20,7 +20,7 @@ from src.trading.connections import (
     readonly_profile_catalog,
 )
 from src.trading.credentials import CredentialStore
-from src.trading.local_plugins import clear_plugin_cache, discover_plugins
+from src.trading.local_plugins import discover_plugins
 from src.trading.plugin_scaffold import scaffold_connector
 from src.trading.profiles import profile_by_id
 from src.trading.types import TradingProfile
@@ -209,11 +209,9 @@ def test_connection_modules_import_without_keyring_installed() -> None:
 
 
 @pytest.fixture(autouse=True)
-def _isolated_plugin_cache():
+def _isolated_plugin_cache(monkeypatch: pytest.MonkeyPatch):
     """Keep cached discovery results from leaking between tests."""
-    clear_plugin_cache()
-    yield
-    clear_plugin_cache()
+    monkeypatch.setattr(local_plugins, "_CACHE", {})
 
 
 def _count_manifest_parses(monkeypatch: pytest.MonkeyPatch) -> list[int]:
@@ -325,14 +323,38 @@ def test_discovery_only_profile_cannot_back_a_portfolio_connection(
 
 def test_readonly_broker_sdk_profile_backs_a_portfolio_connection(tmp_path) -> None:
     """A read-only SDK profile that exposes both reads stays eligible."""
-    profile = profile_by_id("alpaca-live-sdk-readonly")
+    profile = profile_by_id("longbridge-live-sdk-readonly")
     assert is_portfolio_connection_profile(profile) is True
 
     store = ConnectionStore(
         tmp_path / "connections.json",
         credential_store=CredentialStore(_MemoryCredentials()),
     )
-    connection = store.create("main-alpaca", profile.id, "Main Alpaca")
+    connection = store.create("main-longbridge", profile.id, "Main Longbridge")
 
-    assert connection.profile_id == "alpaca-live-sdk-readonly"
+    assert connection.profile_id == "longbridge-live-sdk-readonly"
     assert profile.id in {row.get("id") for row in readonly_profile_catalog()}
+
+
+def test_legacy_sdk_vault_lookup_failure_cannot_switch_accounts(tmp_path, monkeypatch):
+    from src.trading import connections, service
+
+    backend = types.SimpleNamespace()
+    store = ConnectionStore(tmp_path / "connections.json", credential_store=CredentialStore(backend))
+    monkeypatch.setattr(connections, "ConnectionStore", lambda: store)
+    connection = store.create("desk", "longbridge-live-sdk-readonly", "Desk")
+    profile = profile_by_id(connection.profile_id)
+    module = types.SimpleNamespace(build_config=lambda *_: "different-account")
+
+    def locked(*args):
+        raise RuntimeError("private backend detail")
+
+    backend.get_password = locked
+    with pytest.raises(ValueError, match="Unlock") as exc:
+        service._sdk_config(profile, module, {"connection_id": connection.id})
+    assert "private backend detail" not in str(exc.value)
+    backend.get_password = lambda *_: None
+    assert service._sdk_config(profile, module, {"connection_id": connection.id}) == "different-account"
+    store.credentials = CredentialStore()
+    monkeypatch.setitem(sys.modules, "keyring", None)
+    assert service._sdk_config(profile, module, {"connection_id": connection.id}) == "different-account"
