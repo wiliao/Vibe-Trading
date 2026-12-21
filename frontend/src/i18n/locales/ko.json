@@ -1,6 +1,6 @@
 {
   "app": {
-    "version": "v0.1.20"
+    "version": "v0.1.21"
   },
   "charts": {
     "noPriceData": "이 종목에는 아직 가격 데이터가 없습니다",

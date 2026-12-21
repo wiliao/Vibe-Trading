@@ -1,6 +1,6 @@
 {
   "app": {
-    "version": "v0.1.20"
+    "version": "v0.1.21"
   },
   "charts": {
     "noPriceData": "Ainda não há dados de preço para este símbolo",

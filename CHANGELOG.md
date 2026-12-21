@@ -199,6 +199,56 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   zero-valued attribution rows and counterfactual all-clear when the analysis
   never ran. Cached results produced before the change miss once and re-run,
 
+## [0.1.21] — 2026-12-21 (US/CA adoption)
+
+The upstream 0.1.21 "rebuilt research and trading engine" cycle, adopted for
+this fork's US and Canada scope from `Vibe-Trading-fork` main
+(`bd7b97d2..098840e0`); the region-only items listed at the end of this
+section stayed out. The version surfaces (banner, Web about page, Docker
+label, `SKILL.md`, wiki) now report 0.1.21.
+
+### Changed
+
+- **Live gate and trading core re-based.** Order placement routes through
+  the shared equity-order and order-terms validation; the runner and both
+  order gates share one strict, fail-closed mandate-expiry check; mandate
+  proposals are claimed by atomic rename before consent publishes, so
+  concurrent commits cannot double-publish; broker settings and the
+  selected trading profile publish atomically with owner-only permissions.
+- **IBKR local reads are disconnect-safe** on ib_async 2.2+ and 3.x: an
+  exclusive session isolates blocking reads from global disconnect events,
+  and execution reports and Decimal precision survive both SDK generations.
+  The `ibkr` extra requires `ib_async>=2.1` (2.0.x caches one asyncio loop
+  across gateway worker threads).
+- **Live/connection caller rework adopted**: verification scopes, decision
+  budgets and connection diagnostics in the live API routes; connection
+  management in the REST and CLI surfaces; connector checks run through the
+  shared diagnostic summary and reads omit unset overrides. The removed
+  brokers' render branches (eToro, OpenAlgo, Binance, and the rest) stay
+  scrubbed.
+- **Backtest metrics**: undefined Sortino reports the shared sentinel
+  instead of a silent zero, engine results carry it through, and the
+  benchmark-variance guard ignores floating-point noise. Brinson
+  attribution binds per-symbol prices to the evaluated equity window.
+- **data_gateway**: the two serial-scan scheduling tests use the registry
+  seam and budgets that fit the rejected-source overhead; `/paper/` joins
+  the runtime-root gitignore block for the local simulation receipts.
+- **Full-suite sweep**: 18,326 unit tests ran; legacy removed-market test
+  debt (A-share/HK/crypto annualisation tables, binance/okx fixtures,
+  csi300 universes, stale FX mocks) was deleted or converted to surviving
+  US/CA fixtures. The suite is green apart from one environment-only
+  packaging test (the venv lacks setuptools).
+
+### Kept out
+
+- The Desk, paper-trading and projects feature waves; the
+  scheduling/Automations rewrite; the portfolio journal/attribution wave;
+  the `trading_connector_tool` HEAD book-paging and oversize-position
+  behaviors; `src/trading/evidence.py` with its public-listing and
+  capability-evidence endpoints (removed-market directories and portfolio
+  wave dependencies); eToro per the recorded D4 decision; and every
+  removed-market broker connector and data source.
+
 ## [0.1.19] — 2026-11-05 (US/CA adoption)
 
 The upstream 0.1.19 cycle, adopted for this fork’s US and Canada scope; the
