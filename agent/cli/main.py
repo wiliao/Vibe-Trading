@@ -1039,6 +1039,14 @@ def _extract_max_iter(argv: Sequence[str], *, default: _MaxIterDefault) -> int |
         except ValueError:
             break
     if default == 50:
+        # The interactive path may not have loaded the .env yet (the provider
+        # layer loads it lazily), so resolve it here the same way.
+        try:
+            from src.providers.settings import _ensure_dotenv
+
+            _ensure_dotenv()
+        except Exception:  # noqa: BLE001 - env fallback is best-effort
+            pass
         from os import environ
 
         try:
