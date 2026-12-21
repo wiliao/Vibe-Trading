@@ -19,6 +19,7 @@ import pytest
 from src.market_data import (
     DEFAULT_MAX_ROWS,
     _json_safe,
+    _settling_note,
     cap_rows,
     detect_source,
     fetch_market_data,
@@ -739,3 +740,56 @@ def test_fetch_auto_full_batch_never_touches_the_next_source() -> None:
     )
     assert stooq_calls == []
     assert "AAPL.US" in out and "NVDA.US" in out
+
+
+# --------------------------------------------------------------------------
+# _settling_note (post-close revision-window hint)
+# --------------------------------------------------------------------------
+
+
+def _settling_frame(last_bar_utc, tz_name=None):
+    idx = pd.DatetimeIndex([last_bar_utc])
+    if idx.tz is None:
+        idx = idx.tz_localize("UTC")
+    if tz_name:
+        idx = idx.tz_convert(tz_name)
+    frame = pd.DataFrame({"close": [1.0]}, index=idx)
+    attrs = {} if tz_name is None else {"timezone": tz_name}
+    return frame, attrs
+
+
+def test_settling_note_flags_bar_within_window_of_close():
+    """A bar dated today inside the post-close window is flagged."""
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    frame, attrs = _settling_frame(now.replace(hour=0, minute=0, second=0, microsecond=0),
+                                   "America/New_York")
+    note = _settling_note(frame, attrs)
+    assert note is not None and note["settling"] is True
+
+
+def test_settling_note_ignores_settled_bars():
+    """Bars older than the settling window carry no hint."""
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    frame, attrs = _settling_frame(now - timedelta(days=2), "America/New_York")
+    assert _settling_note(frame, attrs) is None
+
+
+def test_settling_note_unknown_timezone_recent_bar():
+    """Without a known exchange timezone a recent bar still gets a generic flag."""
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    frame, attrs = _settling_frame(now - timedelta(minutes=10))
+    note = _settling_note(frame, attrs)
+    assert note is not None and note["settling"] is True
+    assert note["settling_reason"] == "recent_bar"
+
+
+def test_settling_note_empty_frame_is_safe():
+    """An empty frame never raises; provenance hints must not break a fetch."""
+    frame = pd.DataFrame({"close": []}, index=pd.DatetimeIndex([]))
+    assert _settling_note(frame, {"timezone": "America/New_York"}) is None

@@ -99,6 +99,17 @@ class TestMainRouting:
 
         assert _extract_max_iter([], default=42) == 42
 
+    def test_extract_max_iter_env_fallback(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from cli.main import _extract_max_iter
+
+        monkeypatch.setenv("VIBE_TRADING_AGENT_MAX_ITERATIONS", "80")
+        assert _extract_max_iter([], default=50) == 80
+        # An explicit flag still wins over the environment.
+        assert _extract_max_iter(["--max-iter", "10"], default=50) == 10
+        # A non-numeric value falls back to the built-in default.
+        monkeypatch.setenv("VIBE_TRADING_AGENT_MAX_ITERATIONS", "abc")
+        assert _extract_max_iter([], default=50) == 50
+
     def test_non_interactive_subcommands_route_to_legacy(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from cli.main import _is_interactive_invocation
 

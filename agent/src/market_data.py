@@ -218,6 +218,48 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
+# Yahoo revises a daily bar for roughly an hour after the regular close
+# (observed 2026-12-21: closes fetched ~30 min after 16:00 ET were off by up
+# to 3.28 on TSLA.US and settled ~65 min later). Provenance flags the last
+# bar while it is still inside that revision window.
+_SETTLING_MINUTES = 60
+# Regular-close hour in UTC for the two exchange timezones seen in chart
+# metadata. EST (21 UTC) and EDT (22 UTC) both map to 16:00 local; the flag
+# is a hint, so the wider of the two windows is used.
+_REGULAR_CLOSE_UTC_HOUR = {"America/New_York": 21, "America/Toronto": 21}
+
+
+def _settling_note(df: Any, frame_attrs: dict[str, Any]) -> dict[str, Any] | None:
+    """Flag a last bar whose session closed less than an hour ago (UTC)."""
+    from datetime import datetime, timedelta, timezone
+
+    try:
+        stamp = df.iloc[-1].name
+        if hasattr(stamp, "tzinfo") and stamp.tzinfo is not None:
+            bar_utc = stamp.astimezone(timezone.utc)
+        else:
+            bar_utc = datetime.fromisoformat(str(stamp)).replace(tzinfo=timezone.utc)
+    except Exception:  # noqa: BLE001 - provenance hint must never break a fetch
+        return None
+    now = datetime.now(timezone.utc)
+    if now <= bar_utc or (now - bar_utc) > timedelta(hours=_SETTLING_MINUTES):
+        return None
+    tz_name = frame_attrs.get("timezone")
+    close_utc_hour = _REGULAR_CLOSE_UTC_HOUR.get(
+        tz_name if isinstance(tz_name, str) else "", None
+    )
+    if close_utc_hour is None:
+        return {"settling": True, "settling_reason": "recent_bar",
+                "settling_note": "last bar is under an hour old; the source may still revise it"}
+    # Session close = the bar's date at the regular-close UTC hour; flag while
+    # now is before that close plus the settling window.
+    close_utc = bar_utc.replace(hour=close_utc_hour, minute=0, second=0, microsecond=0)
+    if now < close_utc + timedelta(minutes=_SETTLING_MINUTES):
+        return {"settling": True, "settling_reason": "recent_bar",
+                "settling_note": "last bar is under an hour past the regular close; the source may still revise it"}
+    return None
+
+
 def _fetch_market_data_direct(
     *,
     codes: list[str],
@@ -516,6 +558,9 @@ def _fetch_market_data_direct(
             for field in ("timezone", "timestamp_basis"):
                 if isinstance(frame_attrs.get(field), str) and frame_attrs[field]:
                     entry[field] = frame_attrs[field]
+            settling = _settling_note(df, frame_attrs)
+            if settling:
+                entry.update(settling)
             if extra_provenance:
                 entry.update(extra_provenance)
             provenance[symbol] = entry

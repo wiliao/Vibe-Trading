@@ -1021,7 +1021,12 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 def _extract_max_iter(argv: Sequence[str], *, default: _MaxIterDefault) -> int | _MaxIterDefault:
-    """Pull ``--max-iter <N>`` (or ``--max-iter=N``) out of ``argv``."""
+    """Pull ``--max-iter <N>`` (or ``--max-iter=N``) out of ``argv``.
+
+    Without the flag the budget falls back to ``VIBE_TRADING_AGENT_MAX_ITERATIONS``
+    when set, so a heavy-screen session can raise the ceiling without editing
+    the command line (the 2026-12-21 tech-watchlist run exhausted the default 50).
+    """
     for index, token in enumerate(argv):
         if token == "--max-iter" and index + 1 < len(argv):
             value = argv[index + 1]
@@ -1033,6 +1038,13 @@ def _extract_max_iter(argv: Sequence[str], *, default: _MaxIterDefault) -> int |
             return int(value)
         except ValueError:
             break
+    if default == 50:
+        from os import environ
+
+        try:
+            return int(environ.get("VIBE_TRADING_AGENT_MAX_ITERATIONS", "50"))
+        except ValueError:
+            pass
     return default
 
 
