@@ -223,15 +223,23 @@ def _json_safe(value: Any) -> Any:
 # to 3.28 on TSLA.US and settled ~65 min later). Provenance flags the last
 # bar while it is still inside that revision window.
 _SETTLING_MINUTES = 60
-# Regular-close hour in UTC for the two exchange timezones seen in chart
-# metadata. EST (21 UTC) and EDT (22 UTC) both map to 16:00 local; the flag
-# is a hint, so the wider of the two windows is used.
-_REGULAR_CLOSE_UTC_HOUR = {"America/New_York": 21, "America/Toronto": 21}
+# Daily bars from the normalizers are labelled with the session date at UTC
+# midnight rather than its closing timestamp. The market supplies the exchange
+# timezone; the timezone fallback supports callers that still pass chart metadata.
+_DAILY_CLOSE_TIMEZONE = {
+    "us_equity": "America/New_York",
+    "ca_equity": "America/Toronto",
+    "index": "America/New_York",
+}
+_DAILY_CLOSE_TIMEZONES = frozenset(_DAILY_CLOSE_TIMEZONE.values())
 
 
-def _settling_note(df: Any, frame_attrs: dict[str, Any]) -> dict[str, Any] | None:
+def _settling_note(
+    df: Any, frame_attrs: dict[str, Any], *, market: str | None = None, now: Any = None
+) -> dict[str, Any] | None:
     """Flag a last bar whose session closed less than an hour ago (UTC)."""
     from datetime import datetime, timedelta, timezone
+    from zoneinfo import ZoneInfo
 
     try:
         stamp = df.iloc[-1].name
@@ -241,23 +249,34 @@ def _settling_note(df: Any, frame_attrs: dict[str, Any]) -> dict[str, Any] | Non
             bar_utc = datetime.fromisoformat(str(stamp)).replace(tzinfo=timezone.utc)
     except Exception:  # noqa: BLE001 - provenance hint must never break a fetch
         return None
-    now = datetime.now(timezone.utc)
-    if now <= bar_utc or (now - bar_utc) > timedelta(hours=_SETTLING_MINUTES):
-        return None
+    now = now or datetime.now(timezone.utc)
     tz_name = frame_attrs.get("timezone")
-    close_utc_hour = _REGULAR_CLOSE_UTC_HOUR.get(
-        tz_name if isinstance(tz_name, str) else "", None
-    )
-    if close_utc_hour is None:
-        return {"settling": True, "settling_reason": "recent_bar",
-                "settling_note": "last bar is under an hour old; the source may still revise it"}
-    # Session close = the bar's date at the regular-close UTC hour; flag while
-    # now is before that close plus the settling window.
-    close_utc = bar_utc.replace(hour=close_utc_hour, minute=0, second=0, microsecond=0)
-    if now < close_utc + timedelta(minutes=_SETTLING_MINUTES):
-        return {"settling": True, "settling_reason": "recent_bar",
-                "settling_note": "last bar is under an hour past the regular close; the source may still revise it"}
-    return None
+    session_date = str(frame_attrs.get("timestamp_basis") or "").casefold() == "session_date"
+    zone_name = _DAILY_CLOSE_TIMEZONE.get(market or "")
+    if zone_name is None and isinstance(tz_name, str) and tz_name in _DAILY_CLOSE_TIMEZONES:
+        zone_name = tz_name
+    if session_date or zone_name is not None:
+        zone_name = zone_name or "America/New_York"
+        # A session-date label is UTC midnight; the last relevant moment is
+        # 16:00 on the exchange clock, with DST handled by ZoneInfo.
+        close_local = datetime.combine(
+            bar_utc.date(), datetime.min.time(), tzinfo=ZoneInfo(zone_name)
+        ).replace(hour=16)
+        close_utc = close_local.astimezone(timezone.utc)
+        age = now - close_utc
+        if timedelta(0) <= age <= timedelta(minutes=_SETTLING_MINUTES):
+            return {
+                "settling": True,
+                "settling_reason": "recent_bar",
+                "settling_note": "last bar is under an hour past the regular close; the source may still revise it",
+            }
+        return None
+    # For bars without either a session-date basis or known exchange timezone,
+    # only the source timestamp is available.
+    if now <= bar_utc or (now - bar_utc) > timedelta(minutes=_SETTLING_MINUTES):
+        return None
+    return {"settling": True, "settling_reason": "recent_bar",
+            "settling_note": "last bar is under an hour old; the source may still revise it"}
 
 
 def _fetch_market_data_direct(
@@ -422,6 +441,19 @@ def _fetch_market_data_direct(
                 logger.debug("loader %r resolver failed: %s", attempt_src, exc)
                 continue
             serving_source = getattr(loader_cls, "name", None) or attempt_src
+            supported_markets = getattr(loader_cls, "markets", None)
+            if (
+                supported_markets
+                and market not in supported_markets
+                and attempt_src not in FALLBACK_CHAINS.get(market, [])
+            ):
+                record(remaining, serving_source, "market_unsupported")
+                logger.debug(
+                    "market-data source %r does not serve market %s; skipping",
+                    serving_source,
+                    market,
+                )
+                continue
             if serving_source in attempted_providers:
                 continue
             attempted_providers.add(serving_source)
@@ -558,7 +590,7 @@ def _fetch_market_data_direct(
             for field in ("timezone", "timestamp_basis"):
                 if isinstance(frame_attrs.get(field), str) and frame_attrs[field]:
                     entry[field] = frame_attrs[field]
-            settling = _settling_note(df, frame_attrs)
+            settling = _settling_note(df, frame_attrs, market=market)
             if settling:
                 entry.update(settling)
             if extra_provenance:
@@ -658,6 +690,7 @@ def _fetch_market_data_direct(
             "Use search_symbol to confirm the symbol and venue; check supported history/interval. source_unavailable means "
             "the source needs configuration or an optional dependency; fetch_failed means "
             "the request failed; network_failure means a transport error; no_data means that source returned no bars for this range. "
+            "market_unsupported means that source is not declared for this symbol's market and was skipped before fetching. "
             "For recent intraday bars, narrow the date range or request daily bars."
         )
         if adjustment is not None:

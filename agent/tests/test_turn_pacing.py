@@ -231,6 +231,66 @@ def test_repeat_result_nudge_fires_early_only_for_repeated_observations(
         for request in llm.requests
         for message in request
         if isinstance(message.get("content"), str)
-        and "Your last 2 tool rounds produced no new information" in message["content"]
+        and "Your last 2 tool rounds returned the same results" in message["content"]
     ]
     assert len(nudge_requests) == 1
+
+
+class _ProbeSequenceBash(BaseTool):
+    name = "bash"
+    description = "Succeed once, then fail for two differently named sources."
+    parameters = {"type": "object", "properties": {"command": {"type": "string"}}}
+    is_readonly = True
+    repeatable = True
+
+    def execute(self, command: str = "", **kwargs: object) -> str:
+        if command == "ok":
+            return '{"status":"ok","exit_code":0,"stdout":"fresh evidence"}'
+        return '{"status":"error","exit_code":1,"stderr":"source unavailable"}'
+
+
+class _FailureProbeLLM:
+    model_name = "offline"
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.requests = []
+
+    def stream_chat(self, messages, **kwargs):
+        self.calls += 1
+        self.requests.append(messages)
+        if self.calls == 1:
+            command = "ok"
+        elif self.calls == 2:
+            command = "eastmoney"
+        elif self.calls == 3:
+            command = "stooq"
+        else:
+            return LLMResponse(content="Done.")
+        return LLMResponse(tool_calls=[
+            ToolCallRequest(id=f"probe-{self.calls}", name="bash", arguments={"command": command})
+        ])
+
+
+def test_two_distinct_failed_probes_do_not_trigger_repeat_nudge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VIBE_TRADING_MID_TURN_NUDGE_ROUNDS", "0")
+    reset_env_config()
+    registry = ToolRegistry(policy=ToolPolicy.from_config(get_env_config()))
+    registry.register(_ProbeSequenceBash())
+    llm = _FailureProbeLLM()
+    loop = AgentRuntime(registry=registry, llm=llm, max_iterations=6)
+    loop.memory.run_dir = str(tmp_path)
+
+    result = loop.run("Try two different sources.")
+
+    assert result["status"] == "success"
+    trace = (Path(result["run_dir"]) / "thread.jsonl").read_text(encoding="utf-8")
+    assert '"name": "repeat_result_nudge"' not in trace
+    assert not any(
+        isinstance(message.get("content"), str)
+        and "returned the same results" in message["content"]
+        for request in llm.requests
+        for message in request
+    )

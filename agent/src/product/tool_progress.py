@@ -53,6 +53,7 @@ class ToolProgress:
         self._context_restored = False
         self._context_restore_grace_used = False
         self.stalled_iterations = 0
+        self.repeated_iterations = 0
         self._notes: list[tuple[str, str, str]] = []
         self._stall_notes: list[tuple[str, str, str]] = []
 
@@ -134,14 +135,19 @@ class ToolProgress:
         Returns:
             True when the consecutive no-progress budget is exhausted.
         """
+        had_repeat = any(kind == "repeat" for kind, _, _ in self._notes)
         if self._new_observation:
             self.stalled_iterations = 0
+            self.repeated_iterations = 0
             self._stall_notes.clear()
         elif self._context_restored:
             # Give the model one turn to use restored evidence without resetting the stall budget.
             pass
         else:
             self.stalled_iterations += 1
+            self.repeated_iterations = (
+                self.repeated_iterations + 1 if had_repeat else 0
+            )
             self._stall_notes.extend(self._notes)
         self._notes = []
         self._new_observation = False

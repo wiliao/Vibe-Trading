@@ -39,6 +39,23 @@ def test_identical_readonly_observation_is_not_new_progress() -> None:
     assert progress.stalled_iterations == 1
 
 
+def test_repeat_counter_does_not_count_distinct_failed_probes() -> None:
+    progress = ToolProgress()
+    progress.record(
+        "bash", ("bash", '{"command":"eastmoney"}'),
+        '{"status":"error","exit_code":1}', success=False,
+    )
+    progress.finish_iteration()
+    progress.record(
+        "bash", ("bash", '{"command":"stooq"}'),
+        '{"status":"error","exit_code":1}', success=False,
+    )
+    progress.finish_iteration()
+
+    assert progress.stalled_iterations == 2
+    assert progress.repeated_iterations == 0
+
+
 def test_context_restore_grants_one_grace_without_resetting_stall_history() -> None:
     progress = ToolProgress()
     assert progress.finish_iteration() is False

@@ -178,17 +178,17 @@ class TurnPacing:
             return True
         if progress.stalled_iterations == 0:
             state.repeat_nudge_sent = False
-        elif progress.stalled_iterations >= REPEAT_NUDGE_AFTER and not state.repeat_nudge_sent and self._has_successful_data_result(state.view.messages):
+        elif progress.repeated_iterations >= REPEAT_NUDGE_AFTER and not state.repeat_nudge_sent and self._has_successful_data_result(state.view.messages):
             self.conversation.inject(
                 state.view.messages,
-                f"<system>Your last {progress.stalled_iterations} tool rounds produced no new information. "
+                f"<system>Your last {progress.repeated_iterations} tool rounds returned the same results. "
                 "Stop re-running the same check. Use the evidence already in hand to answer, or change approach. "
                 "If a requested file has already been written, say it is done and where.</system>",
             )
             state.trace.write({
                 "type": "repeat_result_nudge",
                 "iter": state.current_iter,
-                "iterations_without_progress": progress.stalled_iterations,
+                "repeated_iterations": progress.repeated_iterations,
             })
             state.repeat_nudge_sent = True
         if state.mid_turn_nudge_rounds > 0 and state.no_commentary_rounds >= state.mid_turn_nudge_rounds and self._has_successful_data_result(state.view.messages):

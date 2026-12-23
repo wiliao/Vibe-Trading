@@ -298,6 +298,30 @@ def test_fetch_explicit_source_normalizes_rows() -> None:
     assert rows[0]["close"] == 1.0
 
 
+def test_explicit_source_for_incompatible_market_is_skipped_before_fetch() -> None:
+    """A US-only source must not be called for a Canadian ticker."""
+
+    class _USOnlyLoader:
+        name = "stooq"
+        markets = {"us_equity"}
+
+        def fetch(self, *args, **kwargs):
+            raise AssertionError("an incompatible source must not be fetched")
+
+    out = fetch_market_data(
+        codes=["XNDU.TO"],
+        start_date="2026-12-01",
+        end_date="2026-12-23",
+        source="stooq",
+        loader_resolver=lambda _src: _USOnlyLoader,
+    )
+
+    assert out["_unresolved"] == ["XNDU.TO"]
+    attempts = out["_diagnostics"]["XNDU.TO"]["attempts"]
+    assert {"source": "stooq", "reason": "market_unsupported"} in attempts
+    assert "market_unsupported" in out["_diagnostics"]["XNDU.TO"]["recovery"]
+
+
 def test_fetch_auto_groups_by_detected_source() -> None:
     seen: dict[str, list[str]] = {}
 
@@ -747,14 +771,18 @@ def test_fetch_auto_full_batch_never_touches_the_next_source() -> None:
 # --------------------------------------------------------------------------
 
 
-def _settling_frame(last_bar_utc, tz_name=None):
+def _settling_frame(last_bar_utc, tz_name=None, timestamp_basis=None):
     idx = pd.DatetimeIndex([last_bar_utc])
     if idx.tz is None:
         idx = idx.tz_localize("UTC")
     if tz_name:
         idx = idx.tz_convert(tz_name)
     frame = pd.DataFrame({"close": [1.0]}, index=idx)
-    attrs = {} if tz_name is None else {"timezone": tz_name}
+    attrs = {}
+    if tz_name is not None:
+        attrs["timezone"] = tz_name
+    if timestamp_basis is not None:
+        attrs["timestamp_basis"] = timestamp_basis
     return frame, attrs
 
 
@@ -762,10 +790,13 @@ def test_settling_note_flags_bar_within_window_of_close():
     """A bar dated today inside the post-close window is flagged."""
     from datetime import datetime, timezone
 
-    now = datetime.now(timezone.utc)
-    frame, attrs = _settling_frame(now.replace(hour=0, minute=0, second=0, microsecond=0),
-                                   "America/New_York")
-    note = _settling_note(frame, attrs)
+    now = datetime(2026, 12, 22, 21, 30, tzinfo=timezone.utc)
+    frame, attrs = _settling_frame(
+        datetime(2026, 12, 22, tzinfo=timezone.utc),
+        "America/New_York",
+        "session_date",
+    )
+    note = _settling_note(frame, attrs, now=now)
     assert note is not None and note["settling"] is True
 
 
@@ -773,20 +804,44 @@ def test_settling_note_ignores_settled_bars():
     """Bars older than the settling window carry no hint."""
     from datetime import datetime, timedelta, timezone
 
-    now = datetime.now(timezone.utc)
-    frame, attrs = _settling_frame(now - timedelta(days=2), "America/New_York")
-    assert _settling_note(frame, attrs) is None
+    now = datetime(2026, 12, 22, 21, 30, tzinfo=timezone.utc)
+    frame, attrs = _settling_frame(
+        now - timedelta(days=2), "America/New_York", "session_date"
+    )
+    assert _settling_note(frame, attrs, now=now) is None
+
+
+def test_settling_note_ignores_bars_older_than_one_hour():
+    """The window is 60 minutes, not 60 hours."""
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime(2026, 12, 22, 21, 30, tzinfo=timezone.utc)
+    frame, attrs = _settling_frame(now - timedelta(hours=2))
+    assert _settling_note(frame, attrs, now=now) is None
 
 
 def test_settling_note_unknown_timezone_recent_bar():
     """Without a known exchange timezone a recent bar still gets a generic flag."""
     from datetime import datetime, timedelta, timezone
 
-    now = datetime.now(timezone.utc)
+    now = datetime(2026, 12, 22, 21, 30, tzinfo=timezone.utc)
     frame, attrs = _settling_frame(now - timedelta(minutes=10))
-    note = _settling_note(frame, attrs)
+    note = _settling_note(frame, attrs, now=now)
     assert note is not None and note["settling"] is True
     assert note["settling_reason"] == "recent_bar"
+
+
+def test_settling_note_uses_exchange_close_for_session_date_utc_labels():
+    """Yahoo normalizes sessions to UTC midnight but closes at 16:00 New York."""
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 22, 21, 30, tzinfo=timezone.utc)
+    frame, attrs = _settling_frame(
+        datetime(2026, 12, 22, tzinfo=timezone.utc), "UTC", "session_date"
+    )
+    note = _settling_note(frame, attrs, market="us_equity", now=now)
+    assert note is not None and note["settling"] is True
+    assert "regular close" in note["settling_note"]
 
 
 def test_settling_note_empty_frame_is_safe():
