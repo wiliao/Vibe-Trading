@@ -122,6 +122,33 @@ def test_stream_dsml_tool_call_content_is_not_emitted_as_text() -> None:
     assert response.tool_calls[0].name == "bash"
 
 
+def test_stream_glimmer_xml_tool_call_is_not_emitted_as_text() -> None:
+    """A plain XML call after commentary is buffered even when split mid-tag."""
+    content = (
+        "Checking the probe.\n"
+        "<tool_call>\n<function=echo_probe>\n"
+        '<arguments>{"marker": "from-xml"}</arguments>\n'
+        "</function>\n</tool_call>"
+    )
+    split = content.index("<tool_call>") + len("<tool")
+    fake = _FakeStreamingLLM([
+        AIMessageChunk(content=content[:split]),
+        AIMessageChunk(content=content[split:]),
+    ])
+    text_chunks: list[str] = []
+
+    response = _client(fake).stream_chat(
+        [{"role": "user", "content": "hi"}],
+        on_text_chunk=text_chunks.append,
+    )
+
+    assert "".join(text_chunks) == "Checking the probe.\n"
+    assert response.content == "Checking the probe."
+    assert response.finish_reason == "tool_calls"
+    assert response.tool_calls[0].name == "echo_probe"
+    assert response.tool_calls[0].arguments == {"marker": "from-xml"}
+
+
 @pytest.mark.parametrize("streaming", [False, True], ids=["complete", "split-stream"])
 def test_captured_dsml_calls_normalize_without_streaming_markup(streaming: bool) -> None:
     """Replay the Ark capture's wrapper, tag spacing, and string attribute."""

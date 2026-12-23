@@ -11,6 +11,7 @@ from src.providers.content_filter import is_content_filter_triggered
 from src.providers.diagnostics import _redact_provider_error
 from src.providers.messages import _merge_tool_call_extra_content, _tool_call_thought_signature_maps
 from src.providers.request_guards import unwrap_provider_error
+from src.providers.xml_tool_calls import _parse_xml_tool_calls
 
 
 def usage_metadata(
@@ -252,7 +253,10 @@ def parse_response(ai_message: Any, *, cancelled: bool = False) -> contracts.LLM
 
     content = _text_content(ai_message.content)
     dsml_tool_calls = [] if native_tool_calls else _parse_dsml_tool_calls(content)
-    tool_calls = native_tool_calls or dsml_tool_calls
+    xml_tool_calls: list[contracts.ToolCallRequest] = []
+    if not native_tool_calls and not dsml_tool_calls:
+        xml_tool_calls, content = _parse_xml_tool_calls(content)
+    tool_calls = native_tool_calls or dsml_tool_calls or xml_tool_calls
 
     raw_finish_reason = _dedupe_finish_reason(
         response_metadata.get("finish_reason")
@@ -266,7 +270,7 @@ def parse_response(ai_message: Any, *, cancelled: bool = False) -> contracts.LLM
             raw_finish_reason = reason
         elif raw_finish_reason not in contracts.PARTIAL_FINISH_REASONS and not is_content_filter_triggered(raw_finish_reason):
             raw_finish_reason = "incomplete"
-    finish_reason = "tool_calls" if dsml_tool_calls or raw_finish_reason == "tool_use" else raw_finish_reason
+    finish_reason = "tool_calls" if dsml_tool_calls or xml_tool_calls or raw_finish_reason == "tool_use" else raw_finish_reason
     if not cancelled and tool_calls and (
         raw_finish_reason in contracts.PARTIAL_FINISH_REASONS
         or response_metadata.get("status") in {"incomplete", "failed"}

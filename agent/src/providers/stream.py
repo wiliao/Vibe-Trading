@@ -11,6 +11,7 @@ from src.kernel import contracts
 from src.providers.adapters.deepseek import _is_possible_dsml_tool_call_prefix
 from src.providers.response import ProviderStreamError, _text_content, parse_response
 from src.providers.stream_guard import StreamInterrupted, supervised_pulls
+from src.providers.xml_tool_calls import _split_text_before_xml_tool_call
 
 
 logger = logging.getLogger(__name__)
@@ -81,6 +82,8 @@ def collect_stream(
         config = {"timeout": timeout} if timeout else {}
         pending_text = ""
         possible_dsml_text = True
+        pending_xml_text = ""
+        withholding_xml_text = False
         started = time.monotonic()
         streamed_model: Optional[str] = None
         try:
@@ -104,16 +107,27 @@ def collect_stream(
                         on_waiting_chunk()
                     chunk_text = _text_content(chunk.content)
                     if chunk_text and on_text_chunk:
+                        released_text = ""
                         if possible_dsml_text:
                             pending_text += chunk_text
                             if _is_possible_dsml_tool_call_prefix(pending_text):
                                 pass
                             else:
                                 possible_dsml_text = False
-                                on_text_chunk(pending_text)
+                                released_text = pending_text
                                 pending_text = ""
                         else:
-                            on_text_chunk(chunk_text)
+                            released_text = chunk_text
+                        if released_text:
+                            if withholding_xml_text:
+                                pending_xml_text += released_text
+                            else:
+                                visible, held = _split_text_before_xml_tool_call(released_text)
+                                if visible:
+                                    on_text_chunk(visible)
+                                if held:
+                                    withholding_xml_text = True
+                                    pending_xml_text = held
                     reasoning = getattr(chunk, "additional_kwargs", {}).get("reasoning_content")
                     if reasoning and not chunk.content and on_reasoning_chunk:
                         on_reasoning_chunk(reasoning)
@@ -158,6 +172,10 @@ def collect_stream(
             response.usage_metadata = cancelled_usage
         if pending_text and not (response.has_tool_calls and response.content == ""):
             on_text_chunk(pending_text)
+        if pending_xml_text and on_text_chunk and not any(
+            call.id.startswith("xml_call_") for call in response.tool_calls
+        ):
+            on_text_chunk(pending_xml_text)
         return response
     except StreamInterrupted as stop:
         if stop.reason == "cancelled":

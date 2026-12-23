@@ -609,3 +609,34 @@ def test_unwritten_requested_file_fails_run_and_persists_failure(tmp_path: Path)
     state = json.loads((Path(result["run_dir"]) / "state.json").read_text(encoding="utf-8"))
     assert state["status"] == "failed"
     assert "run ended without writing" in state["reason"]
+
+
+def test_agent_loop_executes_glimmer_xml_tool_call(tmp_path: Path) -> None:
+    """The adapter must execute plain XML calls and continue to the final answer."""
+    xml = (
+        "Checking the probe.\n"
+        "<tool_call>\n<function=echo_probe>\n"
+        '<arguments>{"marker": "from-xml"}</arguments>\n'
+        "</function>\n</tool_call>"
+    )
+    responses = [xml, "The report is ready."]
+    registry = ToolRegistry(policy=ToolPolicy.from_config(get_env_config()))
+    registry.register(_EchoProbeTool())
+    events: list[tuple[str, dict[str, Any]]] = []
+    agent = AgentRuntime(
+        registry=registry,
+        llm=_chat_llm(_ScriptedStreamingLLM(responses)),
+        event_callback=lambda kind, payload: events.append((payload.get("kind", kind), payload)),
+        max_iterations=3,
+        persistent_memory=PersistentMemory(memory_dir=tmp_path / "memory"),
+    )
+    agent.memory.run_dir = str(tmp_path / "run")
+
+    result = agent.run("Use the probe and report.")
+
+    assert result["status"] == "success"
+    assert result["content"] == "The report is ready."
+    assert not result.get("degraded")
+    assert result["iterations"] == 2
+    assert not responses
+    assert sum(kind == "tool.completed" for kind, _ in events) == 1
