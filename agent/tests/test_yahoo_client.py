@@ -133,6 +133,87 @@ class TestGetChart:
         }
         assert rows[1]["trade_date"] == 1700086400
 
+    def test_recovers_null_last_close_from_same_session_meta(self, monkeypatch):
+        from datetime import datetime, timezone
+
+        ts1 = int(datetime(2026, 12, 21, 14, 30, tzinfo=timezone.utc).timestamp())
+        ts2 = int(datetime(2026, 12, 22, 14, 30, tzinfo=timezone.utc).timestamp())
+
+        def fake_get_json(url, **kwargs):
+            return {
+                "chart": {
+                    "error": None,
+                    "result": [{
+                        "timestamp": [ts1, ts2],
+                        "meta": {
+                            "currency": "CAD",
+                            "exchangeTimezoneName": "America/Toronto",
+                            "regularMarketTime": int(
+                                datetime(2026, 12, 22, 21, 0, tzinfo=timezone.utc).timestamp()
+                            ),
+                            "regularMarketPrice": 4.87,
+                            "fulldayPrice": 4.87,
+                        },
+                        "indicators": {"quote": [{
+                            "open": [5.48, 4.94],
+                            "high": [5.64, 5.02],
+                            "low": [5.11, 4.62],
+                            "close": [5.21, None],
+                            "volume": [1902300, 1271778],
+                        }]},
+                    }],
+                }
+            }
+
+        monkeypatch.setattr(yahoo_client, "throttled_get_json", fake_get_json)
+
+        rows, currency = yahoo_client.get_chart("XNDU.TO", range_="5d")
+
+        assert currency == "CAD"
+        assert len(rows) == 2
+        assert rows[-1]["trade_date"] == ts2
+        assert rows[-1]["close"] == 4.87
+        assert rows[-1]["high"] == 5.02 and rows[-1]["low"] == 4.62
+        assert rows[-1]["volume"] == 1271778.0
+
+    def test_does_not_backfill_meta_close_from_another_session(self, monkeypatch):
+        from datetime import datetime, timezone
+
+        ts1 = int(datetime(2026, 12, 21, 14, 30, tzinfo=timezone.utc).timestamp())
+        ts2 = int(datetime(2026, 12, 22, 14, 30, tzinfo=timezone.utc).timestamp())
+
+        def fake_get_json(url, **kwargs):
+            return {
+                "chart": {
+                    "error": None,
+                    "result": [{
+                        "timestamp": [ts1, ts2],
+                        "meta": {
+                            "exchangeTimezoneName": "America/Toronto",
+                            # A quote from the previous session must not repair
+                            # a different bar's null close.
+                            "regularMarketTime": int(
+                                datetime(2026, 12, 21, 21, 0, tzinfo=timezone.utc).timestamp()
+                            ),
+                            "fulldayPrice": 4.87,
+                        },
+                        "indicators": {"quote": [{
+                            "open": [5.48, 4.94],
+                            "high": [5.64, 5.02],
+                            "low": [5.11, 4.62],
+                            "close": [5.21, None],
+                            "volume": [1902300, 1271778],
+                        }]},
+                    }],
+                }
+            }
+
+        monkeypatch.setattr(yahoo_client, "throttled_get_json", fake_get_json)
+
+        rows, _ = yahoo_client.get_chart("XNDU.TO", range_="5d")
+
+        assert [row["trade_date"] for row in rows] == [ts1]
+
     def test_adjclose_scales_ohlc_and_keeps_volume(self, monkeypatch):
         def fake_get_json(url, **kwargs):
             return {

@@ -24,9 +24,11 @@ dicts/lists so a downstream loader can map them into the project's OHLCV frame.
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import threading
 from typing import Any, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -222,7 +224,8 @@ def _parse_chart(payload: Any, yahoo_symbol: str) -> Tuple[List[Dict[str, Any]],
     if not results:
         return [], ""
     result = results[0] or {}
-    currency = (result.get("meta") or {}).get("currency") or ""
+    meta = result.get("meta") or {}
+    currency = meta.get("currency") or ""
 
     timestamps = result.get("timestamp") or []
     quotes = (((result.get("indicators") or {}).get("quote")) or [{}])[0] or {}
@@ -240,6 +243,12 @@ def _parse_chart(payload: Any, yahoo_symbol: str) -> Tuple[List[Dict[str, Any]],
     rows: List[Dict[str, Any]] = []
     for index, ts in enumerate(timestamps):
         values = {field: _at(quotes.get(field), index) for field in _QUOTE_FIELDS}
+        if index == len(timestamps) - 1 and values["close"] is None:
+            # Yahoo occasionally publishes the session's OHLC row one field
+            # short: the quote.close entry is null while the same response's
+            # meta has the settled regular-market price. Fill only when that
+            # price belongs to this last bar's exchange session.
+            values["close"] = _last_close_from_meta(ts, meta)
         # A non-trading slot leaves OHLC null; skip rather than emit a NaN bar.
         if any(values[field] is None for field in ("open", "high", "low", "close")):
             continue
@@ -252,6 +261,32 @@ def _parse_chart(payload: Any, yahoo_symbol: str) -> Tuple[List[Dict[str, Any]],
             row[field] = value
         rows.append(row)
     return rows, currency
+
+
+def _last_close_from_meta(timestamp: Any, meta: Dict[str, Any]) -> Optional[float]:
+    """Return the settled close for the last Yahoo bar when its quote close is null.
+
+    Yahoo can emit a latest daily row with usable open/high/low/volume but a
+    null quote.close. The same chart response then carries the final price in
+    meta.``fulldayPrice`` (or ``regularMarketPrice``), with
+    ``regularMarketTime`` marking its market timestamp. Only use that price
+    when both timestamps fall on the same exchange-local date; otherwise it
+    could be today's quote attached to an older historical bar.
+    """
+    price = _to_float(meta.get("fulldayPrice"))
+    if price is None or price <= 0:
+        price = _to_float(meta.get("regularMarketPrice"))
+    when = _to_float(meta.get("regularMarketTime"))
+    if price is None or price <= 0 or when is None:
+        return None
+    try:
+        zone_name = meta.get("exchangeTimezoneName")
+        zone = ZoneInfo(str(zone_name)) if zone_name else dt.timezone.utc
+        bar_date = dt.datetime.fromtimestamp(int(timestamp), zone).date()
+        quote_date = dt.datetime.fromtimestamp(int(when), zone).date()
+    except (TypeError, ValueError, OSError, KeyError, OverflowError):
+        return None
+    return price if bar_date == quote_date else None
 
 
 def _at(series: Any, index: int) -> Any:
