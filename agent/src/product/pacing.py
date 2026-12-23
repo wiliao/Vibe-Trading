@@ -14,6 +14,16 @@ MAX_CONSECUTIVE_EMPTY_RESPONSE_SKIPS = 1
 # Identical observations are evidence-free even while the model stays silent.
 # Interrupt that specific pattern before the broader configured no-commentary nudge.
 REPEAT_NUDGE_AFTER = 2
+# Fresh observations that may justify asking the model to stop researching and
+# answer. Generic file reads and shell output merely establish local context and
+# must not count: re-reading an old deliverable is not new evidence.
+_OBSERVATION_TOOL_NAMES = frozenset({
+    "get_market_data", "technical_indicators", "get_stock_profile",
+    "get_fundamentals", "get_financial_statements", "get_options_chain",
+    "news_search", "web_search", "backtest",
+})
+_LOCAL_INSPECTION_TOOL_NAMES = frozenset({"bash", "read_file"})
+_REPEAT_NUDGE_TOOL_NAMES = _OBSERVATION_TOOL_NAMES | _LOCAL_INSPECTION_TOOL_NAMES
 
 
 class TurnPacing:
@@ -178,7 +188,7 @@ class TurnPacing:
             return True
         if progress.stalled_iterations == 0:
             state.repeat_nudge_sent = False
-        elif progress.repeated_iterations >= REPEAT_NUDGE_AFTER and not state.repeat_nudge_sent and self._has_successful_data_result(state.view.messages):
+        elif progress.repeated_iterations >= REPEAT_NUDGE_AFTER and not state.repeat_nudge_sent and self._has_successful_tool_result(state.view.messages, _REPEAT_NUDGE_TOOL_NAMES):
             self.conversation.inject(
                 state.view.messages,
                 f"<system>Your last {progress.repeated_iterations} tool rounds returned the same results. "
@@ -191,20 +201,39 @@ class TurnPacing:
                 "repeated_iterations": progress.repeated_iterations,
             })
             state.repeat_nudge_sent = True
-        if state.mid_turn_nudge_rounds > 0 and state.no_commentary_rounds >= state.mid_turn_nudge_rounds and self._has_successful_data_result(state.view.messages):
+        if (
+            state.mid_turn_nudge_rounds > 0
+            and state.no_commentary_rounds >= state.mid_turn_nudge_rounds
+            and self._has_successful_data_result(
+                self._results_for_tool_calls(state.view.messages, response.tool_calls)
+            )
+            and not (self.writes is not None and self.writes.pending(state.user_message, state.run_started_wall))
+        ):
             self.conversation.inject(state.view.messages, "<system>Evidence is already in hand. Answer the user's request now using the available evidence. Do not start extra analysis unless the user requested it.</system>")
             state.trace.write({"type": "mid_turn_nudge", "iter": state.current_iter, "no_commentary_rounds": state.no_commentary_rounds})
             state.no_commentary_rounds = 0
         return False
 
     @staticmethod
-    def _has_successful_data_result(messages: list[dict[str, Any]]) -> bool:
-        """Return whether a successful data or file/shell evidence result is visible."""
-        names = {
-            "get_market_data", "technical_indicators", "get_stock_profile",
-            "get_fundamentals", "get_financial_statements", "get_options_chain",
-            "news_search", "web_search", "backtest", "bash", "read_file",
+    def _results_for_tool_calls(
+        messages: list[dict[str, Any]], tool_calls: list[Any] | None
+    ) -> list[dict[str, Any]]:
+        """Return only this assistant batch's tool results from the turn history."""
+        call_ids = {
+            call.get("id") if isinstance(call, dict) else getattr(call, "id", None)
+            for call in (tool_calls or [])
         }
+        call_ids.discard(None)
+        return [
+            message for message in messages
+            if message.get("role") == "tool" and message.get("tool_call_id") in call_ids
+        ]
+
+    @staticmethod
+    def _has_successful_tool_result(
+        messages: list[dict[str, Any]], names: frozenset[str]
+    ) -> bool:
+        """Return whether a successful result from one of ``names`` is visible."""
         for message in messages:
             if message.get("role") != "tool" or message.get("name") not in names:
                 continue
@@ -220,3 +249,8 @@ class TurnPacing:
                 continue
             return True
         return False
+
+    @classmethod
+    def _has_successful_data_result(cls, messages: list[dict[str, Any]]) -> bool:
+        """Return whether a successful fresh-observation tool result is visible."""
+        return cls._has_successful_tool_result(messages, _OBSERVATION_TOOL_NAMES)

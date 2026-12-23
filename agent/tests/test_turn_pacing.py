@@ -147,7 +147,7 @@ class _BashScriptedLLM(_ScriptedLLM):
         self.requests = []
 
 
-def test_enabled_mid_turn_nudge_accepts_successful_bash_evidence(
+def test_mid_turn_nudge_does_not_count_shell_reads_as_fresh_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("VIBE_TRADING_MID_TURN_NUDGE_ROUNDS", "2")
@@ -163,8 +163,8 @@ def test_enabled_mid_turn_nudge_accepts_successful_bash_evidence(
 
     assert result["status"] == "success"
     trace = (Path(result["run_dir"]) / "thread.jsonl").read_text(encoding="utf-8")
-    assert '"name": "mid_turn_nudge"' in trace
-    assert any(
+    assert '"name": "mid_turn_nudge"' not in trace
+    assert not any(
         isinstance(message.get("content"), str)
         and "Evidence is already in hand" in message["content"]
         for request in llm.requests
@@ -172,7 +172,7 @@ def test_enabled_mid_turn_nudge_accepts_successful_bash_evidence(
     )
 
 
-def test_nudge_evidence_gate_ignores_failed_bash_results() -> None:
+def test_nudge_evidence_gate_distinguishes_data_from_local_inspection() -> None:
     failed = {
         "role": "tool",
         "name": "bash",
@@ -183,9 +183,86 @@ def test_nudge_evidence_gate_ignores_failed_bash_results() -> None:
         "name": "bash",
         "content": json.dumps({"status": "ok", "exit_code": 0, "stdout": "observed data"}),
     }
+    read_ok = {
+        "role": "tool",
+        "name": "read_file",
+        "content": json.dumps({"status": "ok", "content": "old watchlist"}),
+    }
+    market_ok = {
+        "role": "tool",
+        "name": "get_market_data",
+        "content": json.dumps({"ok": True, "close": 100.0}),
+    }
+    market_failed = {
+        "role": "tool",
+        "name": "get_market_data",
+        "content": json.dumps({"status": "error", "error_code": "no_market_data"}),
+    }
 
-    assert not TurnPacing._has_successful_data_result([failed])
-    assert TurnPacing._has_successful_data_result([succeeded])
+    assert not TurnPacing._has_successful_tool_result([failed], {"bash"})
+    assert TurnPacing._has_successful_tool_result([succeeded], {"bash"})
+    assert not TurnPacing._has_successful_data_result([succeeded])
+    assert not TurnPacing._has_successful_data_result([read_ok])
+    assert not TurnPacing._has_successful_data_result([market_failed])
+    assert TurnPacing._has_successful_data_result([market_ok])
+
+
+class _DataThenShellLLM:
+    model_name = "offline"
+
+    def __init__(self) -> None:
+        self.responses = [
+            LLMResponse(tool_calls=[ToolCallRequest(id="d1", name="get_market_data", arguments={})]),
+            LLMResponse(tool_calls=[ToolCallRequest(id="b1", name="bash", arguments={"command": "cat data"})]),
+            LLMResponse(tool_calls=[ToolCallRequest(id="b2", name="bash", arguments={"command": "cat data"})]),
+            LLMResponse(content="The answer is ready."),
+        ]
+        self.requests = []
+
+    def stream_chat(self, messages, **kwargs):
+        self.requests.append(messages)
+        return self.responses.pop(0)
+
+
+def test_mid_turn_nudge_does_not_treat_later_shell_reads_as_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VIBE_TRADING_MID_TURN_NUDGE_ROUNDS", "2")
+    monkeypatch.setenv("VIBE_TRADING_WRAP_UP_NUDGE_REMAINING", "0")
+    reset_env_config()
+    registry = ToolRegistry(policy=ToolPolicy.from_config(get_env_config()))
+    registry.register(_MarketObservation())
+    registry.register(_BashObservation())
+    loop = AgentRuntime(registry=registry, llm=_DataThenShellLLM(), max_iterations=5)
+    loop.memory.run_dir = str(tmp_path)
+
+    result = loop.run("Fetch one observation and inspect the notes.")
+
+    assert result["status"] == "success"
+    trace = (Path(result["run_dir"]) / "thread.jsonl").read_text(encoding="utf-8")
+    assert '"name": "mid_turn_nudge"' not in trace
+
+
+def test_mid_turn_nudge_waits_for_a_pending_requested_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VIBE_TRADING_MID_TURN_NUDGE_ROUNDS", "2")
+    monkeypatch.setenv("VIBE_TRADING_WRAP_UP_NUDGE_REMAINING", "0")
+    reset_env_config()
+    registry = ToolRegistry(policy=ToolPolicy.from_config(get_env_config()))
+    registry.register(_MarketObservation())
+    loop = AgentRuntime(
+        registry=registry, llm=_ScriptedLLM(), max_iterations=4,
+        background_manager=None,
+    )
+    loop.memory.run_dir = str(tmp_path)
+
+    result = loop.run("Update report.md with the comparison.")
+
+    trace = (Path(result["run_dir"]) / "thread.jsonl").read_text(encoding="utf-8")
+    assert '"name": "mid_turn_nudge"' not in trace
+    assert result["status"] == "failed"
+    assert "run ended without writing" in result["reason"]
 
 
 class _RepeatingObservationLLM:
