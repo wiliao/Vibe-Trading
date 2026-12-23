@@ -37,6 +37,11 @@ def acquisition_error_kind(exc: Exception) -> str:
         seen.add(id(exc))
         if isinstance(exc, SourceAdmissionTimeout):
             return "source_busy"
+        status_code = getattr(exc, "status_code", None)
+        if status_code is None:
+            status_code = getattr(getattr(exc, "response", None), "status_code", None)
+        if status_code == 404:
+            return "symbol_not_found"
         if isinstance(exc, (OSError, TimeoutError)):
             return "network_failure"
         exc = exc.__cause__ or exc.__context__

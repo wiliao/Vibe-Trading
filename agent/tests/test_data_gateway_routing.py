@@ -341,10 +341,9 @@ def test_mixed_request_completes_only_cooled_missing_market_after_sibling_succes
         response = gateway.bars(
             codes=["TD.TO", "AAPL.US"], start_date="2026-11-12", end_date="2026-11-12", interval="1D"
         )
-        # Healthy data is never replayed. When the TSX code stays unresolved,
-        # its TSX-Venue sibling (.TO <-> .V) retries through the same chain; a
-        # recovered first attempt needs no sibling retry.
-        assert calls == ["AAPL.US", "TD.TO"] + ([] if restored else ["TD.V"])
+        # Healthy data is never replayed. A transport failure on a valid TSX
+        # symbol is not evidence of a venue move, so no .V sibling is probed.
+        assert calls == ["AAPL.US", "TD.TO"]
         if not restored:
             assert response["complete"] is False
             assert response["data"]["_unresolved"] == ["TD.TO"]

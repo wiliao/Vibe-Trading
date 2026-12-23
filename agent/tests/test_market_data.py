@@ -258,6 +258,11 @@ class _TorontoOnlyLoader:
     TSX Venture -> TSX main (HIVE.V 404s, HIVE.TO resolves)."""
 
     def fetch(self, codes, start_date, end_date, interval="1D"):
+        self.fetch_errors = {
+            code: "symbol_not_found"
+            for code in codes
+            if not code.upper().endswith(".TO")
+        }
         idx = pd.to_datetime(["2026-01-01", "2026-01-02"])
         idx.name = "trade_date"
         out = {}
@@ -273,6 +278,11 @@ class _VentureOnlyLoader:
     """Serves only ``.V`` symbols — the reverse (TSX -> TSX Venture move)."""
 
     def fetch(self, codes, start_date, end_date, interval="1D"):
+        self.fetch_errors = {
+            code: "symbol_not_found"
+            for code in codes
+            if not code.upper().endswith(".V")
+        }
         idx = pd.to_datetime(["2026-01-01", "2026-01-02"])
         idx.name = "trade_date"
         out = {}
@@ -504,6 +514,95 @@ def test_fetch_non_canadian_symbol_unaffected_by_venue_fallback() -> None:
         loader_resolver=lambda src: _TorontoOnlyLoader,
     )
     assert out["_unresolved"] == ["AAPL.US"]
+
+
+def test_fetch_canadian_date_gap_does_not_probe_sibling_venue() -> None:
+    """A provider hole for a valid .TO symbol must not become a TSX-V lookup."""
+    calls: list[str] = []
+
+    class _GapLoader:
+        name = "yahoo"
+
+        def fetch(self, codes, start_date, end_date, interval="1D"):
+            calls.extend(codes)
+            # The symbol is valid; the requested window simply has no rows.
+            # With no fetch_errors, the chain records ordinary no_data.
+            return {}
+
+    out = fetch_market_data(
+        codes=["CAE.TO"],
+        start_date="2026-12-22",
+        end_date="2026-12-22",
+        source="yahoo",
+        loader_resolver=lambda src: _GapLoader,
+        include_provenance=True,
+        max_fallback_attempts=1,
+    )
+
+    assert calls == ["CAE.TO"]
+    assert out["_unresolved"] == ["CAE.TO"]
+    assert out["_diagnostics"]["CAE.TO"]["attempts"] == [
+        {"source": "yahoo", "reason": "no_data"}
+    ]
+
+
+def test_fetch_canadian_network_failure_does_not_probe_sibling_venue() -> None:
+    """A transport failure is not evidence that the listing changed venue."""
+    calls: list[str] = []
+
+    class _NetworkFailureLoader:
+        name = "yahoo"
+
+        def fetch(self, codes, start_date, end_date, interval="1D"):
+            calls.extend(codes)
+            self.fetch_errors = {code: "network_failure" for code in codes}
+            return {}
+
+    out = fetch_market_data(
+        codes=["CAE.TO"],
+        start_date="2026-12-22",
+        end_date="2026-12-22",
+        source="yahoo",
+        loader_resolver=lambda src: _NetworkFailureLoader,
+        max_fallback_attempts=1,
+    )
+
+    assert calls == ["CAE.TO"]
+    assert out["_unresolved"] == ["CAE.TO"]
+    assert out["_diagnostics"]["CAE.TO"]["attempts"] == [
+        {"source": "yahoo", "reason": "network_failure"}
+    ]
+
+
+def test_acquisition_error_kind_marks_only_http_404_as_symbol_not_found() -> None:
+    import requests
+
+    from backtest.loaders.base import acquisition_error_kind
+
+    def response(status: int) -> requests.Response:
+        result = requests.Response()
+        result.status_code = status
+        return result
+
+    assert acquisition_error_kind(requests.HTTPError("gone", response=response(404))) == "symbol_not_found"
+    assert acquisition_error_kind(requests.HTTPError("busy", response=response(429))) == "network_failure"
+
+
+def test_yahoo_loader_marks_404_as_symbol_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    import requests
+
+    from backtest.loaders import yahoo_loader
+
+    def raise_404(*args, **kwargs):
+        response = requests.Response()
+        response.status_code = 404
+        raise requests.HTTPError("404 Not Found", response=response)
+
+    monkeypatch.setattr(yahoo_loader.yahoo_client, "get_chart", raise_404)
+    loader = yahoo_loader.DataLoader()
+
+    assert loader.fetch(["CAE.V"], "2026-12-22", "2026-12-22", interval="1D") == {}
+    assert loader.fetch_errors == {"CAE.V": "symbol_not_found"}
 
 
 def test_ca_venue_sibling_swaps_suffix_only() -> None:

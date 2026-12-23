@@ -658,6 +658,19 @@ def _fetch_market_data_direct(
                 )
                 unresolved.remove(code)
                 continue
+            # Retry the other venue only when the primary symbol itself was
+            # explicitly reported missing. A plain no_data for the requested
+            # window (or a transport failure) says nothing about listing venue;
+            # probing a made-up .V sibling in those cases only produces 404s.
+            if not any(
+                attempt.get("reason") == "symbol_not_found"
+                for attempt in diagnostics.get(code, [])
+            ):
+                logger.debug(
+                    "skip market-data venue fallback for %s: primary symbol was not reported missing",
+                    code,
+                )
+                continue
             # Sibling not already resolved — targeted re-fetch of just that
             # symbol through the same market's source chain.
             sibling_data, used_source, provider_cls, _ = _fetch_via_chain(
@@ -690,6 +703,7 @@ def _fetch_market_data_direct(
             "Use search_symbol to confirm the symbol and venue; check supported history/interval. source_unavailable means "
             "the source needs configuration or an optional dependency; fetch_failed means "
             "the request failed; network_failure means a transport error; no_data means that source returned no bars for this range. "
+            "symbol_not_found means the source explicitly reported no such listing; "
             "market_unsupported means that source is not declared for this symbol's market and was skipped before fetching. "
             "For recent intraday bars, narrow the date range or request daily bars."
         )
