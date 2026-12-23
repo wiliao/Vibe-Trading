@@ -148,8 +148,13 @@ class ToolProgress:
         self._context_restored = False
         return self.stalled_iterations >= NO_PROGRESS_LIMIT
 
-    def recovery_message(self) -> str:
+    def recovery_message(self, completed_files: tuple[str, ...] = ()) -> str:
         """Summarize the repeated operations that stalled the run.
+
+        Args:
+            completed_files: Files already written when no requested target is
+                outstanding. When present, the message must not claim that the
+                work is entirely lost or tell the user to rerun the request.
 
         Returns:
             The stop message shown to the user, with repeated failure details when available.
@@ -163,10 +168,19 @@ class ToolProgress:
             if detail:
                 text += f" ({detail})"
             parts.append(f"{text} x{count}")
-        return (
+        summary = (
             f"I stopped because {self.stalled_iterations} tool rounds in a row "
             "produced no new information: "
             + "; ".join(parts)
-            + ". I cannot reliably answer from this. "
-            + _NEXT_STEP
         )
+        if completed_files:
+            count = len(completed_files)
+            noun = "file" if count == 1 else "files"
+            return (
+                summary
+                + f". Before stopping, the run had already written {count} {noun}: "
+                + ", ".join(completed_files)
+                + ". The file changes are present, but the final response was not delivered; "
+                "review the saved file before retrying."
+            )
+        return summary + ". I cannot reliably answer from this. " + _NEXT_STEP

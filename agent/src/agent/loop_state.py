@@ -25,6 +25,7 @@ class TurnState:
     current_iter: int = 0
     final_content: str = ""
     no_progress_reason: str | None = None
+    no_progress_completed_files: tuple[str, ...] = ()
     content_filter_count: int = 0
     consecutive_content_filter_count: int = 0
     content_filter_circuit_breaker: bool = False
@@ -36,6 +37,7 @@ class TurnState:
     last_response_model: str | None = None
     no_commentary_rounds: int = 0
     mid_turn_nudge_rounds: int = 0
+    repeat_nudge_sent: bool = False
     final_answer_retry: bool = False
     stream: Any = None
     thinking_text: str = ""

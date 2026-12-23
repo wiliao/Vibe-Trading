@@ -158,3 +158,23 @@ def test_progress_forgets_the_notes_of_an_earlier_stall() -> None:
     message = progress.recovery_message()
     assert "c failed (boom) x1" in message
     assert "timeout" not in message
+
+
+def test_stop_message_mentions_a_written_file_instead_of_claiming_total_failure() -> None:
+    from src.product.tool_progress import ToolProgress
+
+    progress = ToolProgress()
+    key = ("bash", '{"command":"verify"}')
+    result = '{"status":"ok","stdout":"same"}'
+    progress.record("bash", key, result, success=True, is_readonly=False)
+    assert progress.finish_iteration() is False
+    for _ in range(NO_PROGRESS_LIMIT):
+        progress.record("bash", key, result, success=True, is_readonly=False)
+        stopped = progress.finish_iteration()
+    assert stopped
+    message = progress.recovery_message(completed_files=("plan.md",))
+    assert "plan.md" in message
+    assert "already written 1 file" in message
+    assert "final response was not delivered" in message
+    assert "I cannot reliably answer" not in message
+    assert "rerun" not in message

@@ -261,6 +261,7 @@ class AgentRuntime:
         turn = None
         try:
             pacing = self._pacing_type(self._conversation, self._llm_runtime.provider, self.llm, self.max_iterations, self.goals)
+            pacing.writes = self._write_targets
             steps = IterationSteps(
                 requests=SessionRequest(
                     llm=self.llm, cancel=self.activity.cancel, should_stop=self._should_stop,

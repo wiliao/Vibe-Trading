@@ -186,3 +186,51 @@ def test_nudge_evidence_gate_ignores_failed_bash_results() -> None:
 
     assert not TurnPacing._has_successful_data_result([failed])
     assert TurnPacing._has_successful_data_result([succeeded])
+
+
+class _RepeatingObservationLLM:
+    model_name = "offline"
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.requests = []
+
+    def stream_chat(self, messages, **kwargs):
+        self.calls += 1
+        self.requests.append(messages)
+        if self.calls <= 3:
+            return LLMResponse(tool_calls=[
+                ToolCallRequest(
+                    id=f"same-{self.calls}",
+                    name="bash",
+                    arguments={"command": "echo same"},
+                )
+            ])
+        return LLMResponse(content="The answer is ready.")
+
+
+def test_repeat_result_nudge_fires_early_only_for_repeated_observations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VIBE_TRADING_MID_TURN_NUDGE_ROUNDS", "0")
+    reset_env_config()
+    registry = ToolRegistry(policy=ToolPolicy.from_config(get_env_config()))
+    registry.register(_BashObservation())
+    llm = _RepeatingObservationLLM()
+    loop = AgentRuntime(registry=registry, llm=llm, max_iterations=6)
+    loop.memory.run_dir = str(tmp_path)
+
+    result = loop.run("Repeat the same market observation.")
+
+    assert result["status"] == "success"
+    trace = (Path(result["run_dir"]) / "thread.jsonl").read_text(encoding="utf-8")
+    assert trace.count('"name": "repeat_result_nudge"') == 1
+    assert '"name": "mid_turn_nudge"' not in trace
+    nudge_requests = [
+        message["content"]
+        for request in llm.requests
+        for message in request
+        if isinstance(message.get("content"), str)
+        and "Your last 2 tool rounds produced no new information" in message["content"]
+    ]
+    assert len(nudge_requests) == 1

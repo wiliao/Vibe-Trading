@@ -82,6 +82,16 @@ class TestResolveFinalStatus:
         assert (out.status, out.mark) == ("failed", "failure")
         assert out.reason == "no forward progress"
 
+    def test_no_progress_with_completed_write_is_degraded_success(self) -> None:
+        out = resolve_final_status(
+            _inputs(
+                no_progress_reason="no_progress: saved the plan, final answer missing",
+                completed_writes=("/tmp/plan.md",),
+            )
+        )
+        assert (out.status, out.mark, out.degraded) == ("success", "success", True)
+        assert out.reason == "no_progress: saved the plan, final answer missing"
+
     def test_content_filter_breaker_message(self) -> None:
         out = resolve_final_status(_inputs(content_filter_circuit_breaker=True))
         assert out.status == "failed"

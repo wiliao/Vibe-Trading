@@ -235,3 +235,115 @@ def test_failure_block_threshold_is_two_sided():
         success=True, is_readonly=False,
     )
     assert not progress.is_blocked(key), "a successful mutation clears the ledger"
+
+
+class _WritePlanTool(BaseTool):
+    name = "write_file"
+    description = "Write a plan file for the completion-state test."
+    parameters = {
+        "type": "object",
+        "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+        "required": ["path"],
+    }
+    is_readonly = False
+    repeatable = True
+
+    def execute(self, path: str, content: str = "", **kwargs: object) -> str:
+        target = Path(path)
+        target.write_text(content, encoding="utf-8")
+        return json.dumps({"status": "ok", "path": str(target), "bytes_written": len(content)})
+
+
+class _RepeatBashTool(BaseTool):
+    name = "bash"
+    description = "Return one stable read-only observation."
+    parameters = {"type": "object", "properties": {"command": {"type": "string"}}}
+    is_readonly = True
+    repeatable = True
+
+    def execute(self, command: str = "", **kwargs: object) -> str:
+        return '{"status":"ok","exit_code":0,"stdout":"same verification output"}'
+
+
+class _WriteThenRepeatLLM:
+    model_name = "offline"
+
+    def __init__(self, target: Path) -> None:
+        self.target = target
+        self.calls = 0
+
+    def stream_chat(self, messages, **kwargs):
+        self.calls += 1
+        if self.calls == 1:
+            call = SimpleNamespace(
+                id="write-plan",
+                name="write_file",
+                arguments={"path": str(self.target), "content": "updated plan"},
+            )
+        else:
+            call = SimpleNamespace(
+                id=f"bash-{self.calls}",
+                name="bash",
+                arguments={"command": "repeat the same check"},
+            )
+        return SimpleNamespace(
+            content="",
+            reasoning_content=None,
+            has_tool_calls=True,
+            tool_calls=[call],
+        )
+
+
+def test_no_progress_after_successful_write_is_degraded_success(tmp_path):
+    target = tmp_path / "plan.md"
+    registry = ToolRegistry(policy=ToolPolicy.from_config(get_env_config()))
+    registry.register(_WritePlanTool())
+    registry.register(_RepeatBashTool())
+    loop = AgentRuntime(
+        registry=registry,
+        llm=_WriteThenRepeatLLM(target),
+        max_iterations=24,
+        event_callback=lambda _name, _data: None,
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    loop.memory.run_dir = str(run_dir)
+
+    result = loop.run(f"please update {target}")
+
+    assert result["status"] == "success"
+    assert result["degraded"] is True
+    assert "no_progress" in result["reason"]
+    assert "already written 1 file" in result["content"]
+    assert "final response was not delivered" in result["content"]
+    assert "cannot reliably answer" not in result["content"]
+    assert target.read_text(encoding="utf-8") == "updated plan"
+    state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+    assert state["status"] == "success"
+    assert state["degraded"] is True
+    assert "no_progress" in state["reason"]
+
+
+def test_no_progress_with_still_missing_target_stays_failed(tmp_path):
+    target = tmp_path / "plan.md"
+    unrelated = tmp_path / "scratch.md"
+    registry = ToolRegistry(policy=ToolPolicy.from_config(get_env_config()))
+    registry.register(_WritePlanTool())
+    registry.register(_RepeatBashTool())
+    loop = AgentRuntime(
+        registry=registry,
+        llm=_WriteThenRepeatLLM(unrelated),
+        max_iterations=24,
+        event_callback=lambda _name, _data: None,
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    loop.memory.run_dir = str(run_dir)
+
+    result = loop.run(f"please update {target}")
+
+    assert unrelated.exists()
+    assert not target.exists()
+    assert result["status"] == "failed"
+    assert "degraded" not in result
+    assert "no_progress" in result["reason"]

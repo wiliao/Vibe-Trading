@@ -46,13 +46,22 @@ class RunStateStore:
         self._write_json(run_dir / "req.json", payload)
         return payload
 
-    def mark_success(self, run_dir: Path) -> None:
+    def mark_success(
+        self, run_dir: Path, *, reason: str | None = None, degraded: bool = False,
+    ) -> None:
         """Mark the run as successful.
 
         Args:
             run_dir: Run directory.
+            reason: Optional reason the success is degraded.
+            degraded: Whether the success carries a user-visible limitation.
         """
-        self._write_json(run_dir / "state.json", {"status": "success"})
+        payload: Dict[str, Any] = {"status": "success"}
+        if degraded:
+            payload["degraded"] = True
+        if reason:
+            payload["reason"] = reason
+        self._write_json(run_dir / "state.json", payload)
 
     def mark_failure(self, run_dir: Path, reason: str) -> None:
         """Mark the run as failed.

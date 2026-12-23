@@ -73,3 +73,24 @@ class WriteTargetState:
             user_message, run_started_wall, written_files=self.written_files,
             run_dir=self.memory.run_dir,
         )
+
+    def completed_files(self, user_message: str, run_started_wall: float) -> tuple[str, ...]:
+        """Return recorded writes when no requested target is still outstanding.
+
+        This is a completion hint for a run that stalls after producing a
+        deliverable. A partial write must not qualify: a non-empty pending
+        directive keeps the normal failure path and its retry action.
+
+        Args:
+            user_message: User prompt from which the requested target is read.
+            run_started_wall: Run start timestamp for the current attempt.
+
+        Returns:
+            Sorted case-folded paths recorded by successful writes, or an empty
+            tuple when nothing was written or a requested target is still open.
+        """
+        if not self.written_files:
+            return ()
+        if self.pending(user_message, run_started_wall):
+            return ()
+        return tuple(sorted(self.written_files))

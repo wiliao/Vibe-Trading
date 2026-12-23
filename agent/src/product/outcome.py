@@ -34,6 +34,7 @@ class OutcomeInputs:
     answer_released: bool = False
     truncation_reason: Optional[str] = None
     waiting_user: bool = False
+    completed_writes: tuple[str, ...] = ()
 
 
 @dataclass
@@ -63,6 +64,11 @@ def resolve_final_status(inputs: OutcomeInputs) -> RunOutcome:
     if inputs.budget_reason is not None and not inputs.answer_released:
         return RunOutcome("failed", inputs.budget_reason, "failure", False)
     if inputs.no_progress_reason is not None:
+        if inputs.completed_writes:
+            # The deliverable exists even though the model never emitted its
+            # final answer. Keep it visible as a degraded success, not a
+            # failure that tells the user to rerun the whole task.
+            return RunOutcome("success", inputs.no_progress_reason, "success", True)
         return RunOutcome("failed", inputs.no_progress_reason, "failure", False)
     if inputs.content_filter_circuit_breaker:
         reason = (
@@ -229,6 +235,7 @@ def finish_outcome(state, *, iterations, activity, runtime, max_iterations, budg
             answer_released=bool(state.final_content),
             truncation_reason=state.truncation_reason,
             waiting_user=waiting_user,
+            completed_writes=tuple(getattr(state, "no_progress_completed_files", ())),
         )
     )
     final_reason = outcome.reason
@@ -237,7 +244,9 @@ def finish_outcome(state, *, iterations, activity, runtime, max_iterations, budg
     elif outcome.mark == "failure":
         state_store.mark_failure(run_dir, final_reason or "")
     elif outcome.mark == "success":
-        state_store.mark_success(run_dir)
+        state_store.mark_success(
+            run_dir, reason=final_reason, degraded=outcome.degraded,
+        )
     if outcome.mark == "success" and outcome.degraded and final_reason and not state.released_fallback:
         state.released_fallback = True
 

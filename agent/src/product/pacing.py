@@ -11,6 +11,9 @@ from src.kernel.contracts import Continue, LLMResponse, Stop
 from src.product.tool_results import _looks_like_tool_call_syntax
 
 MAX_CONSECUTIVE_EMPTY_RESPONSE_SKIPS = 1
+# Identical observations are evidence-free even while the model stays silent.
+# Interrupt that specific pattern before the broader configured no-commentary nudge.
+REPEAT_NUDGE_AFTER = 2
 
 
 class TurnPacing:
@@ -39,6 +42,7 @@ class TurnPacing:
         self.llm = llm
         self.max_iterations = max_iterations
         self.goals = goals
+        self.writes = None
         self._syntax_retry_used = False
 
     def handle(self, state: Any, response: LLMResponse) -> Continue | Stop:
@@ -160,17 +164,37 @@ class TurnPacing:
             True if a recovery answer was published and the loop should stop.
         """
         state.no_commentary_rounds = 0 if response.content and response.content.strip() else state.no_commentary_rounds + 1
-        if state.mid_turn_nudge_rounds > 0 and state.no_commentary_rounds >= state.mid_turn_nudge_rounds and self._has_successful_data_result(state.view.messages):
-            self.conversation.inject(state.view.messages, "<system>Evidence is already in hand. Answer the user's request now using the available evidence. Do not start extra analysis unless the user requested it.</system>")
-            state.trace.write({"type": "mid_turn_nudge", "iter": state.current_iter, "no_commentary_rounds": state.no_commentary_rounds})
-            state.no_commentary_rounds = 0
         if not cancel.is_set() and progress.finish_iteration():
-            state.final_content = progress.recovery_message()
+            completed_files = (
+                self.writes.completed_files(state.user_message, state.run_started_wall)
+                if self.writes is not None else ()
+            )
+            state.no_progress_completed_files = completed_files
+            state.final_content = progress.recovery_message(completed_files=completed_files)
             state.no_progress_reason = "no_progress: " + state.final_content
             state.trace.write({"type": "no_progress", "iter": state.current_iter, "iterations_without_progress": progress.stalled_iterations})
             state.stream.emit(vocabulary.ITEM_DELTA, {"kind": vocabulary.TEXT_DELTA, "delta": state.final_content, "iter": state.current_iter, "phase": "final"})
             self.conversation.record_final_answer(state.final_content)
             return True
+        if progress.stalled_iterations == 0:
+            state.repeat_nudge_sent = False
+        elif progress.stalled_iterations >= REPEAT_NUDGE_AFTER and not state.repeat_nudge_sent and self._has_successful_data_result(state.view.messages):
+            self.conversation.inject(
+                state.view.messages,
+                f"<system>Your last {progress.stalled_iterations} tool rounds produced no new information. "
+                "Stop re-running the same check. Use the evidence already in hand to answer, or change approach. "
+                "If a requested file has already been written, say it is done and where.</system>",
+            )
+            state.trace.write({
+                "type": "repeat_result_nudge",
+                "iter": state.current_iter,
+                "iterations_without_progress": progress.stalled_iterations,
+            })
+            state.repeat_nudge_sent = True
+        if state.mid_turn_nudge_rounds > 0 and state.no_commentary_rounds >= state.mid_turn_nudge_rounds and self._has_successful_data_result(state.view.messages):
+            self.conversation.inject(state.view.messages, "<system>Evidence is already in hand. Answer the user's request now using the available evidence. Do not start extra analysis unless the user requested it.</system>")
+            state.trace.write({"type": "mid_turn_nudge", "iter": state.current_iter, "no_commentary_rounds": state.no_commentary_rounds})
+            state.no_commentary_rounds = 0
         return False
 
     @staticmethod
