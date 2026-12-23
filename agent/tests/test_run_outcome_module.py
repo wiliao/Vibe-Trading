@@ -108,7 +108,7 @@ class TestResolveFinalStatus:
         assert out.reason is not None
         assert "could not be delivered" in out.reason
 
-    def test_success_with_pending_write_directive(self) -> None:
+    def test_pending_write_directive_fails_run(self) -> None:
         calls: list[int] = []
 
         def directive() -> Optional[str]:
@@ -116,10 +116,22 @@ class TestResolveFinalStatus:
             return "metrics.csv named in the task but never written"
 
         out = resolve_final_status(_inputs(pending_write_directive=directive))
-        assert (out.status, out.degraded) == ("success", True)
+        assert (out.status, out.mark, out.degraded) == ("failed", "failure", False)
         assert out.reason is not None
         assert out.reason.startswith("run ended without writing the task target file(s):")
         assert calls == [1]
+
+    def test_pending_write_directive_beats_released_fallback(self) -> None:
+        out = resolve_final_status(
+            _inputs(
+                released_fallback=True,
+                released_fallback_reason="final answer withheld: tool-call syntax",
+                pending_write_directive=lambda: "report.md was never written",
+            )
+        )
+        assert (out.status, out.mark, out.degraded) == ("failed", "failure", False)
+        assert out.reason is not None
+        assert "report.md was never written" in out.reason
 
     def test_pending_directive_not_evaluated_on_other_paths(self) -> None:
         def boom() -> str:

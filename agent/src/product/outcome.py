@@ -16,7 +16,7 @@ from src.providers.content_filter import (
 
 @dataclass
 class OutcomeInputs:
-    """Supply terminal facts and defer the pending-write check until success."""
+    """Supply terminal facts and defer the pending-write check until an answer exists."""
 
     stall_reason: Optional[str]
     cancelled: bool
@@ -76,19 +76,22 @@ def resolve_final_status(inputs: OutcomeInputs) -> RunOutcome:
     if inputs.waiting_user:
         return RunOutcome("waiting_user", None, None, False)
     if inputs.has_output:
+        pending_directive = inputs.pending_write_directive()
+        if pending_directive:
+            reason = (
+                "run ended without writing the task target file(s): "
+                + pending_directive
+            )
+            # A required deliverable is missing. Do not report success merely
+            # because a final answer exists or because another degraded-release
+            # path also applied.
+            return RunOutcome("failed", reason, "failure", False)
         if inputs.budget_reason is not None:
             # The answer that crossed a goal's token budget was released.
             return RunOutcome("success", inputs.budget_reason, "success", True)
         if inputs.released_fallback:
             reason = inputs.released_fallback_reason or (
                 "final response could not be delivered; a fallback was shown"
-            )
-            return RunOutcome("success", reason, "success", True)
-        pending_directive = inputs.pending_write_directive()
-        if pending_directive:
-            reason = (
-                "run ended without writing the task target file(s): "
-                + pending_directive
             )
             return RunOutcome("success", reason, "success", True)
         return RunOutcome("success", None, "success", False)

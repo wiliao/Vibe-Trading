@@ -538,3 +538,74 @@ def test_native_tool_call_tokens_are_never_released_as_the_answer(
     assert result["status"] == "success"
     assert result["content"] == "The report is ready."
     assert not responses
+
+
+# Glimmer can return this plain XML as message content instead of native tool_calls.
+_GLIMMER_TEXT_TOOL_CALL = (
+    "One quick check before writing."
+    '<tool_call>\n<function=web_search>\n<arguments>{"query": "NYSE holiday"}</arguments>\n'
+    "</function>\n</tool_call>"
+)
+
+
+def test_plain_xml_glimmer_tool_call_is_detected_as_tool_syntax() -> None:
+    from src.product.tool_results import _looks_like_tool_call_syntax
+
+    assert _looks_like_tool_call_syntax(_GLIMMER_TEXT_TOOL_CALL)
+    assert _looks_like_tool_call_syntax("<tool_call>")
+    assert _looks_like_tool_call_syntax("<function=echo_probe>")
+    assert _looks_like_tool_call_syntax("<arguments>{}</arguments>")
+
+
+def test_glimmer_textual_tool_call_is_not_released_and_gets_a_correction(
+    tmp_path: Path,
+) -> None:
+    registry = ToolRegistry(policy=ToolPolicy.from_config(get_env_config()))
+    registry.register(_EchoProbeTool())
+    llm = _AnswerRetryLLM(
+        [
+            LLMResponse(content=_GLIMMER_TEXT_TOOL_CALL),
+            LLMResponse(content="The report is ready."),
+        ]
+    )
+    agent = AgentRuntime(
+        registry=registry,
+        llm=llm,
+        max_iterations=3,
+        persistent_memory=PersistentMemory(memory_dir=tmp_path / "memory"),
+    )
+    agent.memory.run_dir = str(tmp_path / "run")
+
+    result = agent.run("Use web_search, then report.")
+
+    assert result["status"] == "success"
+    assert result["content"] == "The report is ready."
+    assert not result.get("degraded")
+    assert result["iterations"] == 2
+    assert llm.offered_tools[1]
+    assert any(
+        "was not executed" in message.get("content", "")
+        and "tool-calling interface" in message["content"]
+        for message in llm.requests[1]
+    )
+    assert _GLIMMER_TEXT_TOOL_CALL not in result["content"]
+
+
+def test_unwritten_requested_file_fails_run_and_persists_failure(tmp_path: Path) -> None:
+    llm = _AnswerRetryLLM([LLMResponse(content="The report is ready.")])
+    agent = AgentRuntime(
+        registry=ToolRegistry(policy=ToolPolicy.from_config(get_env_config())),
+        llm=llm,
+        max_iterations=2,
+        persistent_memory=PersistentMemory(memory_dir=tmp_path / "memory"),
+    )
+    agent.memory.run_dir = str(tmp_path / "run")
+
+    result = agent.run("Update report.md with the findings.")
+
+    assert result["status"] == "failed"
+    assert "run ended without writing" in result["reason"]
+    assert not result.get("degraded")
+    state = json.loads((Path(result["run_dir"]) / "state.json").read_text(encoding="utf-8"))
+    assert state["status"] == "failed"
+    assert "run ended without writing" in state["reason"]

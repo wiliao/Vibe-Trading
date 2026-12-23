@@ -56,9 +56,10 @@ def _is_tool_success(result: str) -> bool:
     return True
 
 
-# Recognize plain XML and both ASCII and fullwidth DSML bar spellings.
+# Recognize plain XML (including Glimmer's singular <tool_call>/<function>/<arguments>
+# form) and both ASCII and fullwidth DSML bar spellings.
 _FORCED_TEXT_TOOL_CALL_RE = re.compile(
-    r"<\s*/?\s*(?:invoke|parameter|tool_calls|dsml)\b",
+    r"<\s*/?\s*(?:invoke|parameter|tool_calls?|function|arguments|dsml)\b",
     re.IGNORECASE,
 )
 _DSML_BAR_TOOL_CALL_RE = re.compile(

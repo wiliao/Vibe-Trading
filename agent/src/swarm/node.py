@@ -758,8 +758,9 @@ def _node_result(result, stop, model, items, workspace, emit, *, resumed):
         delivered = result.get("content") or ""
         summary = delivered or _resolve_summary(workspace, "")
         error = _delivery_error(delivered if resumed else summary)
-        if error is None and result.get("degraded"):
-            # The turn released an answer but named what it left undone.
+        if error is None and (result.get("degraded") or status != "success"):
+            # The turn released an answer but named what it left undone, or it
+            # ended with a failed delivery status such as an unwritten target.
             error = result.get("reason") or "delivery was degraded"
         status = "incomplete" if error else "completed"
         emit(f"worker_{status}", {"iterations": iterations, **({"reason": error} if error else {})})
