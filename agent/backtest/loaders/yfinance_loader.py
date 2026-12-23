@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from collections.abc import Mapping
+from datetime import date, timedelta
 from typing import Dict, List, Optional, Union
 
 import pandas as pd
@@ -19,6 +20,7 @@ from backtest.loaders.base import (
     validate_ohlc,
 )
 from backtest.loaders.registry import register
+from src.utils.yfinance_quiet import quiet_yfinance_diagnostics
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +88,9 @@ def _to_yfinance_interval(interval: str) -> str:
 
 def _to_yfinance_exclusive_end(end_date: str) -> str:
     """Convert the project-inclusive end date to yfinance's exclusive end."""
-    return (pd.Timestamp(end_date).normalize() + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    # datetime arithmetic avoids Pandas/NumPy's deprecated generic Timedelta
+    # unit warning during every fetch on current NumPy builds.
+    return (date.fromisoformat(end_date) + timedelta(days=1)).isoformat()
 
 
 def _declared_currency(symbol: str) -> Optional[str]:
@@ -98,7 +102,8 @@ def _declared_currency(symbol: str) -> Optional[str]:
     CAD; absence is never treated as a value.
     """
     try:
-        meta = yf.Ticker(symbol).history_metadata
+        with quiet_yfinance_diagnostics():
+            meta = yf.Ticker(symbol).history_metadata
     except Exception:  # noqa: BLE001 — a metadata probe failure is not data
         return None
     # yfinance>=1.x returns a lazy HistoryMetadata Mapping, not a dict.
@@ -123,16 +128,17 @@ def _download_history(
     Returns:
         Raw dataframe from ``yf.download``.
     """
-    return yf.download(
-        tickers,
-        start=start_date,
-        end=end_date,
-        interval=interval,
-        # Adjusted OHLC like every other loader on the chain (qfq caliber);
-        # volume stays raw on both sides of the comparison.
-        auto_adjust=True,
-        progress=False,
-    )
+    with quiet_yfinance_diagnostics():
+        return yf.download(
+            tickers,
+            start=start_date,
+            end=end_date,
+            interval=interval,
+            # Adjusted OHLC like every other loader on the chain (qfq caliber);
+            # volume stays raw on both sides of the comparison.
+            auto_adjust=True,
+            progress=False,
+        )
 
 
 def _flatten_columns(frame: pd.DataFrame, symbol: str) -> pd.DataFrame:
@@ -306,6 +312,7 @@ class DataLoader:
 
         unique_symbols = list(symbol_groups.keys())
         results: Dict[str, pd.DataFrame] = {}
+        failed_symbols: List[str] = []
 
         # Serve cached symbols first so a fully-cached request skips the bulk
         # download entirely; only uncached symbols hit the network.
@@ -342,7 +349,7 @@ class DataLoader:
 
                 normalized = _normalize_frame(symbol_frame, requested_interval)
                 if normalized.empty:
-                    logger.warning("yfinance returned no usable data for %s", symbol)
+                    failed_symbols.append(symbol)
                     continue
 
                 # The TSX is one static CAD pool but lists a few lines in a
@@ -368,7 +375,13 @@ class DataLoader:
                 for original_code in symbol_groups[symbol]:
                     results[original_code] = normalized.copy()
             except Exception as exc:
-                logger.warning("Failed to fetch data for %s: %s", symbol, exc)
+                failed_symbols.append(symbol)
+                logger.debug("Failed to fetch yfinance data for %s: %s", symbol, exc)
                 continue
 
+        if failed_symbols:
+            logger.warning(
+                "yfinance returned no usable data for %d of %d requested symbols: %s",
+                len(failed_symbols), len(pending), ", ".join(failed_symbols),
+            )
         return results

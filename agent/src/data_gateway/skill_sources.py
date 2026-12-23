@@ -8,6 +8,7 @@ source slot. Only surviving US/CA sources are exposed here.
 from __future__ import annotations
 
 from .reads import managed_reader
+from src.utils.yfinance_quiet import quiet_yfinance_diagnostics
 
 
 @managed_reader
@@ -15,7 +16,8 @@ def yahoo_download(*args, **kwargs):
     """Read Yahoo's DataFrame schema without an independent SDK thread pool."""
     import yfinance
 
-    return yfinance.download(*args, **{**kwargs, "threads": False})
+    with quiet_yfinance_diagnostics():
+        return yfinance.download(*args, **{**kwargs, "threads": False})
 
 
 class _YahooReader:
@@ -54,7 +56,8 @@ class _YahooReader:
         def fetch():
             import yfinance
 
-            value = getattr(yfinance.Ticker(self._symbol), field)
+            with quiet_yfinance_diagnostics():
+                value = getattr(yfinance.Ticker(self._symbol), field)
             return dict(value) if field == "fast_info" else value
 
         return fetch()
