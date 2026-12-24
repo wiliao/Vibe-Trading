@@ -62,6 +62,10 @@ _DEFAULT_MIN_INTERVAL_S = 0.6
 _QUOTE_FIELDS = ("open", "high", "low", "close", "volume")
 
 
+class IncompleteYahooBarError(ValueError):
+    """Yahoo returned only part of a bar instead of a complete OHLC row."""
+
+
 def _min_interval() -> float:
     """Resolve the per-call minimum spacing, honoring the env override."""
     return resolve_min_interval(_MIN_INTERVAL_ENV, _DEFAULT_MIN_INTERVAL_S)
@@ -249,9 +253,26 @@ def _parse_chart(payload: Any, yahoo_symbol: str) -> Tuple[List[Dict[str, Any]],
             # meta has the settled regular-market price. Fill only when that
             # price belongs to this last bar's exchange session.
             values["close"] = _last_close_from_meta(ts, meta)
-        # A non-trading slot leaves OHLC null; skip rather than emit a NaN bar.
-        if any(values[field] is None for field in ("open", "high", "low", "close")):
+        price_fields = ("open", "high", "low", "close")
+        missing = [field for field in price_fields if values[field] is None]
+        # A completely empty slot is a non-trading timestamp; omit it. A row
+        # with only some prices present is an incomplete bar: silently
+        # dropping it makes a later refresh look like a shorter history.
+        if not missing:
+            pass
+        elif len(missing) == len(price_fields):
             continue
+        else:
+            try:
+                day = dt.datetime.fromtimestamp(
+                    int(ts), dt.timezone.utc
+                ).date().isoformat()
+            except (TypeError, ValueError, OSError, OverflowError):
+                day = str(ts)
+            raise IncompleteYahooBarError(
+                f"Yahoo returned an incomplete bar for {yahoo_symbol} on {day}: "
+                f"missing {', '.join(missing)}"
+            )
         ratio = _adjust_ratio(_at(adjclose_series, index), values["close"])
         row: Dict[str, Any] = {"trade_date": ts}
         for field in _QUOTE_FIELDS:

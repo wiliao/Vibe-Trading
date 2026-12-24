@@ -705,6 +705,7 @@ def _fetch_market_data_direct(
             "the request failed; network_failure means a transport error; no_data means that source returned no bars for this range. "
             "symbol_not_found means the source explicitly reported no such listing; "
             "market_unsupported means that source is not declared for this symbol's market and was skipped before fetching. "
+            "incomplete_bar means that source returned a partial OHLC row, so the series was rejected rather than silently shortened. "
             "For recent intraday bars, narrow the date range or request daily bars."
         )
         if adjustment is not None:

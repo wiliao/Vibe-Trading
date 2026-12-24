@@ -210,9 +210,46 @@ class TestGetChart:
 
         monkeypatch.setattr(yahoo_client, "throttled_get_json", fake_get_json)
 
-        rows, _ = yahoo_client.get_chart("XNDU.TO", range_="5d")
+        with pytest.raises(yahoo_client.IncompleteYahooBarError, match="2026-12-22"):
+            yahoo_client.get_chart("XNDU.TO", range_="5d")
 
-        assert [row["trade_date"] for row in rows] == [ts1]
+    def test_rejects_interior_incomplete_bar_instead_of_dropping(self, monkeypatch):
+        from datetime import datetime, timezone
+
+        stamps = [
+            int(datetime(2026, 12, 21, 14, 30, tzinfo=timezone.utc).timestamp()),
+            int(datetime(2026, 12, 22, 14, 30, tzinfo=timezone.utc).timestamp()),
+            int(datetime(2026, 12, 23, 14, 30, tzinfo=timezone.utc).timestamp()),
+        ]
+
+        def fake_get_json(url, **kwargs):
+            return {
+                "chart": {
+                    "error": None,
+                    "result": [{
+                        "timestamp": stamps,
+                        "meta": {
+                            "exchangeTimezoneName": "America/Toronto",
+                            "regularMarketTime": int(
+                                datetime(2026, 12, 23, 21, 0, tzinfo=timezone.utc).timestamp()
+                            ),
+                            "regularMarketPrice": 2.93,
+                        },
+                        "indicators": {"quote": [{
+                            "open": [2.99, 2.90, 2.92],
+                            "high": [3.01, 2.95, 3.04],
+                            "low": [2.95, 2.80, 2.90],
+                            "close": [2.99, None, 2.93],
+                            "volume": [100, 200, 300],
+                        }]},
+                    }],
+                }
+            }
+
+        monkeypatch.setattr(yahoo_client, "throttled_get_json", fake_get_json)
+
+        with pytest.raises(yahoo_client.IncompleteYahooBarError, match="2026-12-22"):
+            yahoo_client.get_chart("XNDU.TO", range_="5d")
 
     def test_adjclose_scales_ohlc_and_keeps_volume(self, monkeypatch):
         def fake_get_json(url, **kwargs):

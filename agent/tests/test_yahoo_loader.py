@@ -349,6 +349,19 @@ class TestFetch:
             out = DataLoader().fetch(["AAPL.US"], "2024-01-01", "2024-01-31")
         assert out == {}
 
+    def test_incomplete_bar_sets_specific_fetch_error(self):
+        from backtest.loaders import yahoo_client
+
+        loader = DataLoader()
+        with patch(
+            "backtest.loaders.yahoo_loader.yahoo_client.get_chart",
+            side_effect=yahoo_client.IncompleteYahooBarError("partial bar"),
+        ):
+            out = loader.fetch(["AAPL.US"], "2024-01-01", "2024-01-31")
+
+        assert out == {}
+        assert loader.fetch_errors == {"AAPL.US": "incomplete_bar"}
+
 
 class TestLoaderMetadata:
     """Static loader attributes match the registry contract."""

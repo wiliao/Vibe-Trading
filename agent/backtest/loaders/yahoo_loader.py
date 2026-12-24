@@ -266,7 +266,11 @@ class DataLoader:
                     if not df.empty:
                         result[code] = df
             except Exception as exc:
-                self.fetch_errors[code] = acquisition_error_kind(exc)
+                self.fetch_errors[code] = (
+                    "incomplete_bar"
+                    if isinstance(exc, yahoo_client.IncompleteYahooBarError)
+                    else acquisition_error_kind(exc)
+                )
                 logger.warning("yahoo failed for %s: %s", code, exc)
         return result
 
