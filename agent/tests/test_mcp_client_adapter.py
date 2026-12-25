@@ -745,8 +745,9 @@ def test_build_client_uses_stdio_transport(monkeypatch) -> None:
         captured["client_kwargs"] = kwargs
         return _DummyClient()
 
-    monkeypatch.setattr("src.tools.mcp.StdioTransport", _fake_stdio_transport)
-    monkeypatch.setattr("src.tools.mcp.Client", _fake_client)
+    # _build_client imports these lazily from fastmcp, so patch at the source.
+    monkeypatch.setattr("fastmcp.client.transports.stdio.StdioTransport", _fake_stdio_transport)
+    monkeypatch.setattr("fastmcp.client.Client", _fake_client)
 
     adapter = MCPServerAdapter("demo", _make_config(command="uvx", args=["demo-server"]))
     adapter._build_client()
@@ -772,8 +773,9 @@ def test_build_client_uses_sse_transport(monkeypatch) -> None:
         captured["client_kwargs"] = kwargs
         return _DummyClient()
 
-    monkeypatch.setattr("src.tools.mcp.SSETransport", _fake_sse_transport)
-    monkeypatch.setattr("src.tools.mcp.Client", _fake_client)
+    # _build_client imports these lazily from fastmcp, so patch at the source.
+    monkeypatch.setattr("fastmcp.client.transports.sse.SSETransport", _fake_sse_transport)
+    monkeypatch.setattr("fastmcp.client.Client", _fake_client)
 
     adapter = MCPServerAdapter(
         "demo",
@@ -802,8 +804,9 @@ def test_build_client_uses_streamable_http_transport(monkeypatch) -> None:
         captured["client_kwargs"] = kwargs
         return _DummyClient()
 
-    monkeypatch.setattr("src.tools.mcp.StreamableHttpTransport", _fake_http_transport)
-    monkeypatch.setattr("src.tools.mcp.Client", _fake_client)
+    # _build_client imports these lazily from fastmcp, so patch at the source.
+    monkeypatch.setattr("fastmcp.client.transports.http.StreamableHttpTransport", _fake_http_transport)
+    monkeypatch.setattr("fastmcp.client.Client", _fake_client)
 
     adapter = MCPServerAdapter(
         "demo",

@@ -7,8 +7,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from src.quantlib.risk import drawdown_distribution_analysis
-
 _EPISODE_LIMIT = 5
 _RECOVERY_RTOL = 1e-12
 
@@ -68,6 +66,10 @@ def describe_drawdown_episodes(
     peaks = np.maximum.accumulate(values)
     near_peak = np.isclose(values, peaks, rtol=_RECOVERY_RTOL, atol=0.0)
     path = pd.Series(np.where(near_peak, peaks, values), index=path.index)
+    # Lazy: src.quantlib.risk pulls in scipy, which tool discovery must not
+    # pay for; the import is cached after the first call.
+    from src.quantlib.risk import drawdown_distribution_analysis
+
     analysis = drawdown_distribution_analysis(path)
     items = [
         {

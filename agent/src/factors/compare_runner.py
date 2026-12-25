@@ -17,11 +17,13 @@ zoo), merges the per-alpha IC rows, and ranks them by a chosen metric with a
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable, Iterable
+from typing import TYPE_CHECKING, Any, Callable, Iterable
 
-from src.factors import bench_runner
 from src.factors.registry import Registry
 from src.factors.universes.registry import fundamental_source_note
+
+if TYPE_CHECKING:
+    from src.factors import bench_runner
 
 logger = logging.getLogger(__name__)
 
@@ -149,6 +151,10 @@ def compare_alphas(
     rows: list[dict[str, Any]] = []
     universe_meta: dict[str, Any] = {}
     base = 0
+    # Local import: bench_runner pulls in pandas/scipy, which the tool
+    # registry must not pay for at discovery time.
+    from src.factors import bench_runner
+
     for zoo, zids in sorted(by_zoo.items()):
         sub = bench_runner.run_bench(
             zoo=zoo,

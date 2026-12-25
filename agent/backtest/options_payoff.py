@@ -11,8 +11,6 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from backtest.engines.options_portfolio import bs_price
-
 _BREAKEVEN_TOLERANCE = 1e-9
 _DEFAULT_GRID_POINTS = 2001
 
@@ -149,6 +147,10 @@ def _leg_premiums(
     iv: float,
 ) -> np.ndarray:
     """Resolve explicit or Black-Scholes entry premiums for every leg."""
+    # Lazy: the engine module pulls in pandas/scipy, and tool discovery
+    # imports this module without ever pricing an option.
+    from backtest.engines.options_portfolio import bs_price
+
     premiums = []
     for leg in legs:
         premium = (
@@ -447,6 +449,10 @@ def scenario_grid(
         multiplier=multiplier,
         commission_rate=commission_rate,
     )
+    # Lazy: see _leg_premiums — each scenario mark is priced below, and tool
+    # discovery must not pay for the engine's pandas/scipy imports.
+    from backtest.engines.options_portfolio import bs_price
+
     spots = _validate_grid(spot_grid, name="spot_grid", allow_zero=True)
     ivs = _validate_grid(iv_values, name="iv_values", allow_zero=False)
     entry_premiums = _leg_premiums(legs, entry_spot, time_to_expiry, rate, entry_iv)

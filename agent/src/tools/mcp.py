@@ -1,4 +1,10 @@
-"""MCP client adapter and remote tool wrappers."""
+"""MCP client adapter and remote tool wrappers.
+
+FastMCP, the MCP SDK, and key_value are imported lazily: tool discovery
+imports this module on every registry build, and those packages cost
+seconds to import. They are only needed when a client is actually built
+or a remote result is handled.
+"""
 
 from __future__ import annotations
 
@@ -9,32 +15,12 @@ import logging
 import os
 import re
 import threading
-import webbrowser
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, is_dataclass
-from typing import Any, Awaitable, Callable, Coroutine, Iterable, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Coroutine, Iterable, Protocol, TypeVar
 from urllib.parse import urlparse
 
-import httpx
-from fastmcp.client import Client
-from fastmcp.client.auth import OAuth
-from fastmcp.client.auth.oauth import ClientNotFoundError
-from fastmcp.client.client import CallToolResult
-try:
-    from fastmcp.client.transports.http import StreamableHttpTransport
-    from fastmcp.client.transports.sse import SSETransport
-    from fastmcp.client.transports.stdio import StdioTransport
-except ModuleNotFoundError:
-    from fastmcp.client.transports import (
-        SSETransport,
-        StdioTransport,
-        StreamableHttpTransport,
-    )
-from fastmcp.exceptions import McpError, ToolError
-from key_value.aio.stores.filetree import FileTreeStore, FileTreeV1KeySanitizationStrategy
-from mcp import types as mcp_types
-from mcp.shared.auth import OAuthMetadata
 from pydantic_core import PydanticSerializationError, to_jsonable_python
 from src.data_gateway.guidance import MCP_DATA_GUIDANCE
 
@@ -46,6 +32,11 @@ from src.config.schema import (
     live_broker_key_for_entry,
     robinhood_readonly_enabled_tools,
 )
+
+if TYPE_CHECKING:
+    from fastmcp.client.client import CallToolResult
+    from key_value.aio.stores.filetree import FileTreeStore
+    from mcp import types as mcp_types
 
 logger = logging.getLogger(__name__)
 
@@ -97,127 +88,6 @@ def _fingerprint_auth(auth: MCPOAuthConfig | None) -> str:
         ]
     )
     return _fingerprint(canonical)
-
-
-class _GuardedOAuth(OAuth):
-    """FastMCP OAuth that can refuse to start a browser-based authorization flow.
-
-    Non-interactive callers (background pollers, API request handlers, scheduled
-    jobs) must never have a browser window opened on the host on their behalf.
-    Constructing this provider with ``allow_interactive=False`` turns the
-    browser step into a loud ``RuntimeError`` so the caller can tell the user to
-    run the explicit connect/reconnect step instead. With
-    ``allow_interactive=True`` the provider behaves exactly like
-    :class:`fastmcp.client.auth.OAuth`.
-    """
-
-    def __init__(self, *args: Any, allow_interactive: bool = True, **kwargs: Any) -> None:
-        """Initialize the OAuth provider.
-
-        Args:
-            *args: Positional arguments forwarded to ``fastmcp``'s ``OAuth``.
-            allow_interactive: When False, ``redirect_handler`` raises instead of
-                opening a browser for user consent.
-            **kwargs: Keyword arguments forwarded to ``fastmcp``'s ``OAuth``.
-        """
-        self._allow_interactive = allow_interactive
-        super().__init__(*args, **kwargs)
-
-    async def redirect_handler(self, authorization_url: str) -> None:
-        """Hand the authorization URL to the user's browser, or refuse to.
-
-        Args:
-            authorization_url: Authorization endpoint URL built by the OAuth
-                client for user consent.
-
-        Returns:
-            None.
-
-        Raises:
-            RuntimeError: If this provider was built with
-                ``allow_interactive=False``.
-        """
-        if not self._allow_interactive:
-            raise RuntimeError(
-                "OAuth authorization required; run the interactive connect/reconnect step"
-            )
-        await super().redirect_handler(authorization_url)
-
-
-class _IBKROAuth(_GuardedOAuth):
-    """Add the browser headers required by IBKR's OAuth WAF."""
-
-    async def _refresh_token(self) -> httpx.Request:
-        if self.context.oauth_metadata is None:
-            self.context.oauth_metadata = OAuthMetadata(
-                issuer="https://api.ibkr.com",
-                authorization_endpoint="https://api.ibkr.com/oauth2/authorize",
-                token_endpoint="https://api.ibkr.com/oauth2/api/v1/token",
-                registration_endpoint="https://api.ibkr.com/oauth2/register",
-            )
-        return await super()._refresh_token()
-
-    async def _initialize(self) -> None:
-        await super()._initialize()
-        client_info = self.context.client_info
-        registered_redirects = {
-            str(uri) for uri in (getattr(client_info, "redirect_uris", None) or [])
-        }
-        current_redirect = str(self.context.client_metadata.redirect_uris[0])
-        if (
-            client_info is not None
-            and self._static_client_info is None
-            and registered_redirects
-            and current_redirect not in registered_redirects
-        ):
-            await self.token_storage_adapter.clear()
-            self.context.client_info = None
-            self.context.current_tokens = None
-            self.context.token_expiry_time = None
-
-    async def async_auth_flow(
-        self, request: httpx.Request
-    ) -> AsyncGenerator[httpx.Request, httpx.Response]:
-        flow = super().async_auth_flow(request)
-        response = None
-        try:
-            while True:
-                try:
-                    oauth_request = await flow.asend(response)
-                except StopAsyncIteration:
-                    break
-                if oauth_request.url.host == "api.ibkr.com":
-                    oauth_request.headers["User-Agent"] = "Mozilla/5.0"
-                    if not oauth_request.url.path.startswith("/v1/api/mcp"):
-                        oauth_request.headers["Accept"] = "application/json"
-                    if oauth_request.url.path == "/oauth2/register":
-                        oauth_request.headers["Origin"] = "https://api.ibkr.com"
-                response = yield oauth_request
-        finally:
-            await flow.aclose()
-
-    async def redirect_handler(self, authorization_url: str) -> None:
-        if not self._allow_interactive:
-            await super().redirect_handler(authorization_url)
-            return
-        async with self.httpx_client_factory() as client:
-            response = await client.get(
-                authorization_url,
-                headers={
-                    "User-Agent": "Mozilla/5.0",
-                    "Accept": "application/json",
-                },
-                follow_redirects=False,
-            )
-        if response.status_code == 400:
-            raise ClientNotFoundError(
-                "OAuth client not found - cached credentials may be stale"
-            )
-        if response.status_code not in (200, 301, 302, 303, 307, 308):
-            raise RuntimeError(
-                f"Unexpected authorization response: {response.status_code}"
-            )
-        webbrowser.open(authorization_url)
 
 
 def _make_cache_key(server_name: str, server_config: "MCPServerConfig") -> tuple[str, ...]:
@@ -528,6 +398,11 @@ def _build_token_store(cache_dir: str) -> FileTreeStore:
     """
     from pathlib import Path
 
+    from key_value.aio.stores.filetree import (
+        FileTreeStore,
+        FileTreeV1KeySanitizationStrategy,
+    )
+
     path = Path(cache_dir).expanduser()
     path.mkdir(parents=True, exist_ok=True)
     # 0700: owner-only. Tokens are secrets; no group/other access.
@@ -583,6 +458,8 @@ class MCPServerAdapter:
         Raises:
             Exception: Propagates discovery failures after retry exhaustion.
         """
+        import httpx
+
         try:
             tools = _run_sync(self._list_tools)
         except httpx.HTTPStatusError as exc:
@@ -665,6 +542,22 @@ class MCPServerAdapter:
         Returns:
             Configured async FastMCP client.
         """
+        import httpx
+        from fastmcp.client import Client
+
+        try:
+            from fastmcp.client.transports.http import StreamableHttpTransport
+            from fastmcp.client.transports.sse import SSETransport
+            from fastmcp.client.transports.stdio import StdioTransport
+        except ModuleNotFoundError:
+            from fastmcp.client.transports import (
+                SSETransport,
+                StdioTransport,
+                StreamableHttpTransport,
+            )
+
+        from src.tools._mcp_oauth import _GuardedOAuth, _IBKROAuth
+
         transport_type = self.server_config.resolved_transport()
 
         if transport_type == "stdio":
@@ -1373,6 +1266,9 @@ def _is_retryable_error(exc: Exception) -> bool:
     if isinstance(exc, (asyncio.TimeoutError, TimeoutError, BrokenPipeError, ConnectionError, EOFError, OSError)):
         return True
 
+    from fastmcp.exceptions import McpError, ToolError
+    from mcp import types as mcp_types
+
     if isinstance(exc, McpError) and getattr(exc, "error", None) is not None:
         error_code = getattr(exc.error, "code", None)
         if error_code == mcp_types.CONNECTION_CLOSED:
@@ -1445,6 +1341,9 @@ def _format_exception_message(exc: Exception) -> str:
     Returns:
         Human-readable error message.
     """
+    import httpx
+    from fastmcp.exceptions import McpError
+
     if isinstance(exc, McpError) and getattr(exc, "error", None) is not None:
         return getattr(exc.error, "message", str(exc))
     message = str(exc) or type(exc).__name__

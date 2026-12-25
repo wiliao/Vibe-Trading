@@ -7,7 +7,6 @@ import math
 from typing import Any
 
 from src.agent.tools import BaseTool
-from src.quantlib.options import bs_greeks, bs_price
 
 
 def _validate_inputs(
@@ -66,6 +65,10 @@ def _bs_price_and_greeks(
         Dict containing price, delta, gamma, theta, vega and rho, each rounded
         to six decimal places.
     """
+    # Lazy: src.quantlib.options pulls in scipy, which tool discovery must
+    # not pay for; the import is cached after the first pricing call.
+    from src.quantlib.options import bs_greeks, bs_price
+
     price = bs_price(spot, strike, T, r, sigma, option_type)
     greeks = bs_greeks(spot, strike, T, r, sigma, option_type)
     return {
