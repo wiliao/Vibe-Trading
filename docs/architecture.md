@@ -336,6 +336,16 @@ v8, i18next (multi-locale). Pages map to product areas: `Home`, `Agent`
 
 ## 7. Performance improvement TODOs (proposed 2026-12-20)
 
+> **Re-measured 2026-12-25** (different machine/Python env): the P0 results
+> reproduce (equity-weekly prompt 13.1K chars vs the 12,967 recorded; profile
+> skills index 1.2K; full skills index 16.6K; `~/.vibe-trading/AGENTS.md`
+> now 1.1K). Cold-import timings drifted upward here — `alpha_compare_tool`
+> ~6.9 s, `tools/mcp.py` ~3.1 s, `build_registry()` ~9–10 s (109 tools) — so
+> treat the P1 saving estimate as a floor and re-run the measurements below
+> on the target machine before acting. The full-profile prompt measured
+> 31.8K with an empty memory section; the recorded 42,482 predates the
+> AGENTS.md slim-down and included a populated memory section.
+
 Measured on this branch with the local Strata Qwen4 setup:
 
 | Measure | Value |
