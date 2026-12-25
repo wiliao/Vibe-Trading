@@ -75,6 +75,34 @@ def test_llm_preflight_probe_reports_request_errors(monkeypatch) -> None:
     assert "Timeout: timed out" in result.message
 
 
+def test_llm_preflight_reports_client_and_stream_timeout(monkeypatch) -> None:
+    """The two timeout limits must be distinguishable in preflight."""
+    _configure_llm_preflight(monkeypatch)
+    from src.providers import diagnostics
+
+    monkeypatch.setenv("TIMEOUT_SECONDS", "1800")
+    monkeypatch.setenv("VIBE_TRADING_LLM_TIMEOUT_SECONDS", "300")
+    monkeypatch.setattr(
+        diagnostics,
+        "provider_diagnostics",
+        lambda *, policy: {
+            "base_url": "https://example.test/v1",
+            "timeout_seconds": 1800,
+            "max_retries": 2,
+            "proxy": {},
+        },
+    )
+    response = requests.Response()
+    response.status_code = 200
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: response)
+
+    result = preflight._check_llm_provider()
+
+    assert result.status == "ready"
+    assert "client_timeout=1800s" in result.message
+    assert "stream_timeout=300s" in result.message
+
+
 def test_copilot_preflight_uses_sdk_auth_instead_of_openai_base_url(
     monkeypatch,
 ) -> None:

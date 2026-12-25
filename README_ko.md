@@ -940,7 +940,8 @@ skill + MCP config가 agent의 skills directory에 다운로드됩니다. 자세
 | `<PROVIDER>_API_KEY` | Yes* | API key(`OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY` 등) |
 | `<PROVIDER>_BASE_URL` | Yes | API endpoint URL |
 | `LANGCHAIN_MODEL_NAME` | Yes | Model name(예: `deepseek-v4-pro`) |
-| `TIMEOUT_SECONDS` | No | LLM call timeout, 기본 120s |
+| `TIMEOUT_SECONDS` | No | LLM HTTP 클라이언트의 시도당 타임아웃(에이전트 호출 전체의 제한은 아님), 기본 120s |
+| `VIBE_TRADING_LLM_TIMEOUT_SECONDS` | No | 에이전트 모델 호출당 스트림 전체 제한, 기본 300s(0이면 비활성화) |
 | `API_AUTH_KEY` | 네트워크 배포 권장 | API가 non-local client에서 접근 가능할 때 필요한 Bearer token |
 | `VIBE_TRADING_ENABLE_SHELL_TOOLS` | No | remote API/MCP-SSE 형태 배포에서 shell-capable tools 명시적 opt-in |
 | `VIBE_TRADING_ALLOWED_FILE_ROOTS` | No | document와 broker-journal import용 추가 comma-separated roots |

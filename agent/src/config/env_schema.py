@@ -174,6 +174,7 @@ class LLMConfig(_EnvBase):
     # Use an explicit, configurable output budget so unknown proxy aliases do
     # not silently inherit the adapter's 4096-token fallback (including thinking).
     anthropic_max_tokens: int | None = Field(alias="ANTHROPIC_MAX_TOKENS", default=16384, gt=0)
+    # Per-attempt HTTP-client timeout; not the full agent model-call limit.
     timeout_seconds: int = Field(alias="TIMEOUT_SECONDS", default=120)
     max_retries: int = Field(alias="MAX_RETRIES", default=2)
     langchain_reasoning_effort: str = Field(alias="LANGCHAIN_REASONING_EFFORT", default="")
@@ -495,6 +496,7 @@ class AgentTuningConfig(_EnvBase):
     vibe_trading_tool_timeout_seconds: float = Field(
         alias="VIBE_TRADING_TOOL_TIMEOUT_SECONDS", default=1800.0,
     )
+    # Total agent stream-call cap (0 disables); separate from the client timeout.
     vibe_trading_llm_timeout_seconds: float = Field(
         alias="VIBE_TRADING_LLM_TIMEOUT_SECONDS", default=300.0,
     )

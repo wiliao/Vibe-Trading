@@ -1154,7 +1154,8 @@ Salin `agent/.env.example` ke `agent/.env` lalu uncomment block provider yang An
 | `LANGCHAIN_MODEL_NAME` | Ya | Nama model (mis. `deepseek-v4-pro`) |
 | `LANGCHAIN_REASONING_EFFORT` | Tidak | Tingkat reasoning (`none`, `low`, `medium`, `high`, atau `max`) |
 | `LANGCHAIN_USE_RESPONSES_API` | Tidak | Override transport Responses: literal `true` memakai `/v1/responses` jika endpoint mendukung; native adapter mempertahankan transport sendiri; nilai lain memakai Chat Completions |
-| `TIMEOUT_SECONDS` | Tidak | Timeout call LLM, default 120 detik |
+| `TIMEOUT_SECONDS` | Tidak | Timeout klien HTTP LLM per percobaan, default 120 detik (bukan batas total panggilan agen) |
+| `VIBE_TRADING_LLM_TIMEOUT_SECONDS` | Tidak | Batas total stream agen per panggilan model, default 300 detik (0 menonaktifkan) |
 | `API_AUTH_KEY` | Disarankan untuk deployment jaringan | Bearer token yang diwajibkan saat API dapat diakses client non-lokal |
 | `VIBE_TRADING_ENABLE_SHELL_TOOLS` | Tidak | Opt-in eksplisit untuk tool shell pada deployment remote API/MCP-SSE |
 | `VIBE_TRADING_ALLOWED_FILE_ROOTS` | Tidak | Root tambahan dipisah koma untuk import dokumen dan jurnal broker |

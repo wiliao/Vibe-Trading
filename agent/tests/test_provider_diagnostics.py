@@ -33,6 +33,7 @@ def test_provider_diagnostics_redacts_secrets_and_proxy_values() -> None:
         "HTTPS_PROXY": "http://user:pass@proxy.local:8888",
         "NO_PROXY": "localhost,127.0.0.1,::1",
         "TIMEOUT_SECONDS": "7",
+        "VIBE_TRADING_LLM_TIMEOUT_SECONDS": "11",
         "MAX_RETRIES": "5",
     }
 
@@ -44,6 +45,7 @@ def test_provider_diagnostics_redacts_secrets_and_proxy_values() -> None:
     assert diagnostics["model"] == "deepseek-v4-pro"
     assert diagnostics["base_url"] == "https://api.deepseek.com"
     assert diagnostics["timeout_seconds"] == 7
+    assert diagnostics["stream_timeout_seconds"] == 11
     assert diagnostics["max_retries"] == 5
     assert diagnostics["api_key"]["DEEPSEEK_API_KEY"] == "set"
     assert diagnostics["proxy"]["HTTPS_PROXY"] == "http://proxy.local:8888"

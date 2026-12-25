@@ -54,7 +54,11 @@ def _show_settings() -> None:
 
     runtime_table.add_row("Gildata opt-ins", ", ".join(selected_features()) or "(none)")
     runtime_table.add_row("Temperature", str(_cfg.llm.langchain_temperature))
-    runtime_table.add_row("Timeout", str(_cfg.llm.timeout_seconds) + "s")
+    runtime_table.add_row("Client timeout", str(_cfg.llm.timeout_seconds) + "s")
+    runtime_table.add_row(
+        "Stream timeout",
+        f"{_cfg.agent_tuning.vibe_trading_llm_timeout_seconds:g}s",
+    )
     runtime_table.add_row("Retries", str(_cfg.llm.max_retries))
 
     credential_table = common.Table.grid(expand=True)

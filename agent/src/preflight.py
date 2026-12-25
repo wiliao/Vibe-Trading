@@ -81,7 +81,8 @@ def _check_llm_provider() -> CheckResult:
     proxy_label = ",".join(sorted(diagnostics.get("proxy", {}).keys())) or "none"
     diag_hint = (
         f"base={diagnostics['base_url']} "
-        f"timeout={diagnostics['timeout_seconds']}s "
+        f"client_timeout={diagnostics['timeout_seconds']}s "
+        f"stream_timeout={_cfg.agent_tuning.vibe_trading_llm_timeout_seconds:g}s "
         f"retries={diagnostics['max_retries']} "
         f"proxy={proxy_label}"
     )

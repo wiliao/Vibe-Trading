@@ -936,7 +936,8 @@ npx clawhub@latest install vibe-trading --force
 | `<PROVIDER>_API_KEY` | نعم* | مفتاح API (`OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, إلخ) |
 | `<PROVIDER>_BASE_URL` | نعم | عنوان URL لنقطة نهاية API |
 | `LANGCHAIN_MODEL_NAME` | نعم | اسم النموذج (مثل `deepseek-v4-pro`) |
-| `TIMEOUT_SECONDS` | لا | مهلة استدعاء LLM، الافتراضي 120s |
+| `TIMEOUT_SECONDS` | لا | مهلة عميل HTTP لكل محاولة لاستدعاء LLM، الافتراضي 120s (ليست الحد الكلي للاستدعاء) |
+| `VIBE_TRADING_LLM_TIMEOUT_SECONDS` | لا | الحد الكلي لبث الاستدعاء للنموذج، الافتراضي 300s (0 تعطّل المهلة) |
 | `API_AUTH_KEY` | موصى به للنشر الشبكي | Bearer token مطلوب عندما يكون API قابلاً للوصول من عملاء غير محليين |
 | `VIBE_TRADING_ENABLE_SHELL_TOOLS` | لا | تفعيل صريح للأدوات القادرة على shell في نشر API/MCP-SSE البعيد |
 | `VIBE_TRADING_ALLOWED_FILE_ROOTS` | لا | جذور إضافية مفصولة بفواصل لاستيراد المستندات وسجلات الوسطاء |

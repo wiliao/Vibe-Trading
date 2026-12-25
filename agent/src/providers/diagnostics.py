@@ -9,6 +9,7 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 from urllib.parse import urlsplit
 
+from src.config.accessor import get_env_config
 from src.providers.adapters.deepseek import _deepseek_adapter_mode
 from src.providers.adapters.reasoning import _sends_top_level_reasoning_effort
 from src.providers.registry import get_provider_capabilities
@@ -153,6 +154,7 @@ def provider_diagnostics(*, policy: ToolPolicy) -> dict[str, Any]:
         },
         "packages": {name: _package_version(name) for name in package_names},
         "timeout_seconds": options.timeout_seconds,
+        "stream_timeout_seconds": get_env_config().agent_tuning.vibe_trading_llm_timeout_seconds,
         "max_retries": options.max_retries,
         "tool_policy": policy.status(legacy_defaults=snapshot.backend == "claude_cli"),
         "reasoning_effort": options.langchain_reasoning_effort.strip().lower(),

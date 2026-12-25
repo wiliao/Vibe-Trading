@@ -947,7 +947,8 @@ skill + MCP config 会下载到你的智能体 skills 目录。详情见 [ClawHu
 | `<PROVIDER>_API_KEY` | Yes* | API key（`OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY` 等） |
 | `<PROVIDER>_BASE_URL` | Yes | API endpoint URL |
 | `LANGCHAIN_MODEL_NAME` | Yes | 模型名称（例如 `deepseek-v4-pro`） |
-| `TIMEOUT_SECONDS` | No | LLM 调用超时，默认 120s |
+| `TIMEOUT_SECONDS` | No | LLM 单次 HTTP 客户端请求超时，默认 120s（不是整个代理调用的总上限） |
+| `VIBE_TRADING_LLM_TIMEOUT_SECONDS` | No | 整个代理流式调用总上限，默认 300s（0 表示禁用） |
 | `API_AUTH_KEY` | 网络部署推荐 | API 可被非本地客户端访问时要求的 Bearer token |
 | `VIBE_TRADING_ENABLE_SHELL_TOOLS` | No | 在远程 API/MCP-SSE 风格部署中显式启用 shell-capable tools |
 | `VIBE_TRADING_ALLOWED_FILE_ROOTS` | No | 文档和券商日志导入额外允许的逗号分隔 roots |

@@ -973,7 +973,8 @@ Copia `agent/.env.example` a `agent/.env` y descomenta el bloque del proveedor q
 | `<PROVIDER>_API_KEY` | Sí* | Clave de API (`OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, etc.) |
 | `<PROVIDER>_BASE_URL` | Sí | URL del endpoint de la API |
 | `LANGCHAIN_MODEL_NAME` | Sí | Nombre del modelo (p. ej., `deepseek-v4-pro`) |
-| `TIMEOUT_SECONDS` | No | Tiempo de espera para llamadas al LLM, 120 s por defecto |
+| `TIMEOUT_SECONDS` | No | Tiempo de espera del cliente HTTP de LLM por intento, 120 s por defecto (no es el límite total de la llamada) |
+| `VIBE_TRADING_LLM_TIMEOUT_SECONDS` | No | Límite total del stream del agente por llamada al modelo, 300 s por defecto (0 lo desactiva) |
 | `API_AUTH_KEY` | Recomendado para despliegues en red | Token Bearer requerido cuando la API es accesible desde clientes no locales |
 | `VIBE_TRADING_ENABLE_SHELL_TOOLS` | No | Activación explícita de herramientas con capacidad de shell en despliegues tipo API remota/MCP-SSE |
 | `VIBE_TRADING_ALLOWED_FILE_ROOTS` | No | Rutas raíz adicionales, separadas por comas, para la importación de documentos y diarios de broker |
