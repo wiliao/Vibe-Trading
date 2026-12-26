@@ -17,8 +17,6 @@ from typing import Any
 
 import pandas as pd
 
-from src.market_data import FIAT_CODES as _FIAT_CODES
-
 # Broker CSV/Excel cells often include ISO codes or currency glyphs around the
 # number (Schwab/IBKR "$1,234.56", JP/CN "¥1000"). Commas are already stripped;
 # without stripping these tokens float() fails and we silently store 0.0.
