@@ -24,12 +24,10 @@ _SOURCE_PATTERNS = [
     (re.compile(r"^[A-Z0-9&.\-]+\.US$", re.I), "yahoo"),
     # Canada: Toronto Stock Exchange (TD.TO) / TSX Venture (PNG.V).
     (re.compile(r"^[A-Z0-9&.\-]+\.(TO|V)$", re.I), "yahoo"),
-    # Yahoo futures (GC=F, CL=F) and forex (EURUSD=X) suffix conventions —
-    # served verbatim by Yahoo's public chart endpoint (#718).
-    (re.compile(r"^[A-Z0-9]+=F$", re.I), "yahoo"),
-    (re.compile(r"^[A-Z]+=X$", re.I), "yahoo"),
-    # Yahoo index symbols (^SPX, ^GSPC, ^VIX, ...) — served verbatim, same
-    # convention as =F/=X.
+    # Yahoo index symbols (^SPX, ^GSPC, ^VIX, ...) — served verbatim by
+    # Yahoo's public chart endpoint (#718). Futures (=F) and forex (=X)
+    # shapes are out of scope and deliberately unrouted: _detect_market
+    # fails loud on them, so a pattern here could only mislead.
     (re.compile(r"^\^[A-Za-z0-9.\-]+$", re.I), "yahoo"),
 ]
 
