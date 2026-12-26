@@ -6,7 +6,7 @@ Run it from an installed or editable checkout:
 
 ```bash
 python -m evals.harness.runner \
-  --case agent/evals/harness/cases/identity/explicit_a_share.json \
+  --case agent/evals/harness/cases/identity/explicit_us_equity.json \
   --run-dir /path/to/run \
   --trace-dir /path/to/session
 ```

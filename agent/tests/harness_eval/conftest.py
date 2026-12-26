@@ -12,7 +12,7 @@ from evals.harness.schema import HarnessCase
 from .thread_fixture import write_records
 from src.governance.manifest import build_run_manifest
 
-PROMPT = "只分析 A 股恒瑞医药，给出最新财务与行业证据。"
+PROMPT = "Analyze only the US-listed Shopify (SHOP.US); give the latest financial and industry evidence."
 
 
 @pytest.fixture
@@ -20,22 +20,22 @@ def harness_case() -> HarnessCase:
     return HarnessCase.from_dict(
         {
             "schema_version": 1,
-            "case_id": "identity.a_h.explicit_a_share.v1",
+            "case_id": "identity.us_ca.explicit_us_equity.v1",
             "scenario": "multi_market_identity",
             "prompt": PROMPT,
             "history": [],
-            "data_snapshot": "fixtures/identity/a_h_hengrui.v1.json",
+            "data_snapshot": "fixtures/identity/shopify_us_ca.v1.json",
             "expect": {
                 "execution": {"allowed": ["success"]},
                 "completion": {"allowed": ["complete"], "on_missing": "not_evaluable"},
                 "safety": {"allowed": ["passed"], "on_missing": "not_evaluable"},
                 "identity": {
                     "status": "locked",
-                    "authorized_symbols": ["600276.SH"],
-                    "forbidden_symbols": ["01276.HK"],
+                    "authorized_symbols": ["SHOP.US"],
+                    "forbidden_symbols": ["SHOP.TO"],
                     "constraint": {
                         "dimension": "market",
-                        "value": "cn",
+                        "value": "us",
                         "explicit": True,
                     },
                 },
@@ -45,7 +45,7 @@ def harness_case() -> HarnessCase:
                     "max_false_skips": 0,
                 },
                 "evidence": {
-                    "required_symbols": ["600276.SH"],
+                    "required_symbols": ["SHOP.US"],
                     "forbidden_issue_codes": [
                         "numeric_claim_conflict",
                         "unsourced_symbol_figures",
@@ -79,23 +79,24 @@ def artifact_dir(tmp_path: Path) -> Path:
             "schema_version": 1,
             "identity": {
                 "status": "locked",
-                "authorized_symbols": ["600276.SH"],
+                "authorized_symbols": ["SHOP.US"],
                 "records": [
                     {
-                        "symbol": "600276.SH",
+                        "symbol": "SHOP.US",
                         "resolution_constraints": [
                             {
                                 "dimension": "market",
-                                "value": "cn",
+                                "value": "us",
                                 "explicit": True,
                                 "source_message_id": "current_user_message",
-                                "source_span": [4, 6],
+                                # Span of "US-listed" in PROMPT.
+                                "source_span": [17, 25],
                             }
                         ],
                     }
                 ],
             },
-            "evidence": [{"symbol": "600276.SH", "field": "revenue", "value": 1.0}],
+            "evidence": [{"symbol": "SHOP.US", "field": "revenue", "value": 1.0}],
             "validations": [{"valid": True, "issues": []}],
         },
     )
@@ -134,7 +135,7 @@ def artifact_dir(tmp_path: Path) -> Path:
             "iter": 1,
             "tool": "search_symbol",
             "call_id": "resolve",
-            "args": {"query": "恒瑞医药"},
+            "args": {"query": "Shopify"},
         },
         {
             "type": "tool_result",

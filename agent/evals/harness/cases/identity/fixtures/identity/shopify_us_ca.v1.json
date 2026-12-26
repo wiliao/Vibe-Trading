@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "source": "synthetic",
+  "query": "Shopify",
+  "candidates": [
+    {
+      "symbol": "SHOP.US",
+      "name": "Shopify Inc.",
+      "market": "us",
+      "type": "equity"
+    },
+    {
+      "symbol": "SHOP.TO",
+      "name": "Shopify Inc.",
+      "market": "ca",
+      "type": "equity"
+    }
+  ]
+}
