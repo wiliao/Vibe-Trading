@@ -3,13 +3,16 @@ import { useMarketRefresh } from "./marketReads";
 import { Evidence, type Entry } from "../research/Evidence";
 import { SectorPanel } from "../research/Sectors";
 import { VoiceChart } from "./VoiceChart";
-import { useLayoutEffect, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { lazy, Suspense, useLayoutEffect, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, ChevronDown, Columns2, GripVertical, PanelsTopLeft, X } from "lucide-react";
 import { api, type PortfolioSnapshot } from "@/lib/api";
 import { MarketSources } from "./MarketSources";
 import { WorkspaceChart, type Selection } from "./WorkspaceChart";
 import { dailyCloses, OpenChart, type Curve } from "./workspacePrices";
+
+// Keep the notebook and its portfolio/review editors out of an unopened sidebar.
+const WorkspaceBook = lazy(() => import("../projects/ResearchBook").then(m => ({ default: m.WorkspaceBook })));
 
 const titles = { chart: "runDetail.chart", holdings: "portfolio.holdings.title", news: "layout.news" } as const;
 type Panel = keyof typeof titles;
@@ -288,6 +291,9 @@ export function ResearchWorkspace({ children, ask, session }: {
           })}
           </div>
           <SectorPanel/>
+            <Suspense fallback={<p role="status">{t("desk.loading")}</p>}>
+              <WorkspaceBook entries={entries} />
+            </Suspense>
           </Evidence>
         </aside>}
       </div>

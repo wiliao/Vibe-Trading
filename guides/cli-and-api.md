@@ -88,6 +88,10 @@ vibe-trading --upload report.pdf
 Use `desk inspect PRESET` to see inputs, `desk runs` to list runs, and `desk show RUN_ID` or `desk cancel RUN_ID` to inspect or stop one.
 In chat, `/desk run` returns a run ID immediately. Use `vibe-trading desk compose "Compare two ETFs"` to save an editable workflow. MCP clients can use `run_desk` with action `roles`, `compose`, or `run` and `desk_runs` to list, inspect, read, or cancel runs.
 
+In the web app, enter a question in Desk, review the saved plan and start the run from that page. Open a recent report to browse its recorded sources. A matching price in a source does not establish that every claim in the report was verified. The source path toggle changes the display only. Downloads retain the original Markdown.
+
+To save research in a specific project, open the active project and choose **Ask the research assistant**. Edit the question before sending. The app pins the new session to that project before sending the request. Check the project's Notes list for the saved result.
+
 Use `vibe-trading desk retry <id> --resume` or `/desk retry <id> --resume` to keep completed Desk steps.
 Omit the resume flag for a fresh run. Agent and MCP clients can call
 `desk_runs` with `action="retry"` or `action="resume"`.
@@ -200,6 +204,138 @@ Commands are case-insensitive and must be sent as the entire message (e.g. `hell
 Saves write the `channels.<name>` section of `~/.vibe-trading/agent.json` atomically. YAML config files are read-only for the web UI (JSON is required to edit from the browser), and the panel says so instead of failing. Channels without a dedicated guide render a generic form derived from their defaults.
 
 </details>
+
+## Continue on your phone
+
+Open the same Web server on both devices. On your phone, choose a recent
+conversation or tap **Sessions** in the top bar. The four shortcuts on the
+start screen let you pick a prompt to edit before you send it. On a touch
+keyboard, Return adds a line. Tap Send to submit.
+
+Use the bottom tabs to check **Reports** or **Holdings** and tap **Chat**
+to return to your conversation. If you scrolled up in a long answer,
+the phone keeps your place while you check another tab. Scroll a wide
+table sideways to read its remaining columns. In Reports, tap a linked
+title to read the report, or expand its options to export it. In Holdings,
+tap an instrument to see its breakdown. The question mark in the header
+opens help where available. **More** opens the full menu, including
+Settings. The phone layout keeps up to ten unsent drafts in memory, each
+with its own conversation. Reloading the page discards them. Drafts do
+not travel to another device.
+
+Tap the model name above the input to switch models. In a conversation,
+**Chat tools** lets you attach a project, compact the context or jump
+between questions. The menu under a reply lets you copy it or start a
+branch. If the connection drops during submission, check the conversation
+and queued inputs before sending again.
+
+While the page is visible, the session and sidebar streams reconnect after
+60 seconds without data or a heartbeat. A reported connection failure uses
+backoff. Hidden pages pause failed retries and check again on return. The
+session stream resumes from the last known cursor. Reconnecting does not
+resend a submitted message.
+
+For a home-screen shortcut, open the site's HTTPS address in your phone
+browser and choose **Add to Home Screen** or **Install**. The server needs
+to stay online. This does not enable offline execution or push notifications.
+
+### Sharing sessions and memory across devices
+
+Start with **Desktop → Devices → Connect phone**. Desktop runs the server
+on your own computer. No VPS is required. Keep the computer awake and
+both devices on the same trusted private network.
+
+1. Scan the QR or enter the displayed address in your phone browser. The
+   address is temporary. If multiple networks are active, make sure the
+   displayed private IPv4 address belongs to your trusted network.
+2. The temporary HTTPS certificate is self-signed. Compare its SHA-256
+   fingerprint in the browser certificate viewer with the value on Desktop
+   before entering anything. Stop if you cannot verify it or it differs.
+   If your browser cannot inspect the certificate, use a trusted HTTPS
+   server as described below.
+3. Enter the eight-digit code within three minutes. It works once, for
+   one browser. The phone has **full operator access**, including trading
+   controls. Use only your own trusted devices. Keep the sharing window
+   open. You can minimize it.
+4. **Stop sharing**, closing that window, restarting the local service or
+   quitting Desktop disconnects the phone. Sessions last up to 12 hours.
+   Pair again for another connection. Closing a connection does not undo
+   actions already submitted. Clear site data to remove local traces.
+
+For an always-on host, open its authenticated HTTPS site on each device.
+A phone's `localhost` points to the phone. Keep one server per runtime
+directory and keep development servers off the network.
+
+Open the same session to continue its conversation. A new session has its
+own transcript. When you save a preference with `remember`, future turns
+on this host can recall it across sessions. Changes take effect when the
+next relevant turn builds its context. Answers already being generated
+keep their original context. Drafts, reading positions and browser
+preferences stay on the device.
+
+The Web client watches `GET /sessions/list/changes` while visible. The
+stream uses the same authorization as the conversation stream, including
+single-use tickets from `POST /auth/sse-ticket`. A `sessions.changed`
+event on connect, reconnect or a list change tells the client to re-read
+`GET /sessions`. The notification carries no titles or conversation data.
+
+### Connect Desktop
+
+If a server is already running, launch Desktop with `--choose-workspace`
+to select it before starting any local backend. On macOS, with the app
+closed, run `open -a Vibe-Trading --args --choose-workspace`. For an existing
+loopback-only CLI server you can use `http://127.0.0.1:8899` on the same
+computer. To share that CLI server with a phone, provide a trusted HTTPS
+address or stop the CLI server and let Desktop host the same runtime.
+
+From a local workspace choose **Devices → Open shared workspace** or
+**Application → Open shared workspace** (Ctrl/Cmd+Shift+O).
+On Windows press Alt to show the menu. Enter only the origin, such as
+`https://research.example`. HTTP is allowed on loopback for development.
+The new window has its own browser storage per origin and no desktop credential
+bridge. Enter the server key in **Settings**. The local window and its data
+stay separate. Closing a shared window keeps its browser settings. Clear the
+server key in Settings before giving someone else access to this computer.
+If the server goes offline, retry to reopen the last page. Desktop remembers
+the selected origin and skips local startup on subsequent launches.
+**Application → Use local workspace** clears that preference. Stop other
+servers writing to the same local directory before switching.
+
+For a browser-only shortcut serve the built frontend with SPA fallback and
+bookmark `/connect`. Enter a trusted server origin once. Reopening the shortcut
+returns you to that server. Use `/connect#change` to change it. This launcher
+needs no local Python API. The selected server must serve its own UI and API.
+Only the address is saved by the launcher. Authenticate on the destination.
+
+### Bring two existing histories together
+
+Stop both writers and back up both runtime roots. Run this **offline** on
+trusted copies using absolute, canonical paths. Preview first. Review the
+JSON counts, warnings, session IDs, conflicts and blockers before applying.
+
+```sh
+vibe-trading sessions merge /data/desktop /data/mobile --output /data/shared
+vibe-trading sessions merge /data/desktop /data/mobile --output /data/shared --apply
+```
+
+The first input wins conflicting memory entries. Review the other versions
+under `merge-conflicts/` and inspect `history-merge.json` in the new directory.
+Identical sessions collapse into one. Divergent sessions with one ID get
+distinct IDs. Pending turns, queued inputs and incompatible report files
+block publication. A missing note on one device may have been deleted there.
+Check imported notes and external paths before use. Treat the result as
+private. Conversations and attachments may contain sensitive information.
+Configure credentials, schedules and broker settings separately on the host.
+Point a single server at the new directory with `VIBE_TRADING_HOME=/data/shared`.
+The sources remain unchanged. This is a one-time merge.
+
+The Desktop backend stays on loopback. For a separately hosted CLI server,
+use a trusted private network with HTTPS and configure
+`API_AUTH_KEY` on the server before connecting a proxy. Verify that an
+unauthenticated request to `/sessions` returns 401. Enter the server key in
+Settings on each trusted device. The key is stored in that browser and
+grants the same operator access on every device. Keep it out of links.
+Do not expose a development server or an unauthenticated loopback proxy.
 
 ## Keep chatting during a task
 
@@ -396,6 +532,20 @@ Start the worker on the same awake computer and with the same absolute `VIBE_TRA
 
 While online the worker also takes eligible duplex calls to stateless built-in research tools and backtests in session run directories. Closing the API leaves accepted jobs and their receipts intact. It can interrupt the conversation waiting for them. Check the inbox after reconnecting. The worker applies its own tool policy again. The worker can also take non-broker MCP tools explicitly listed in the operator's `readonlyTools` in `agent.json`. The worker resolves the server locally, checks the configuration fingerprint and rediscovers the matching tool schema without an interactive sign-in. Server hints alone do not qualify. Session-bound tools, broker calls, other writes and the recurring scheduler retain their original execution paths. A lost worker leaves interrupted work for inspection. It cannot resume an in-flight model call.
 
+### US daily close alerts
+
+Choose **Event rules → US daily close change**, enter a US ticker and a percentage, and choose the research to run. For a decline of at least 3%, select **Falls by at least** and type **3**. Approval is the default. With **auto**, the first check can immediately start the selected research, including potentially paid AI work. Results appear in the inbox. Configure external delivery separately in **Task notifications**.
+
+With the inbox worker online, a new rule compares the two most recent completed US sessions with a 30-minute allowance after the close. Subsequent checks follow US trading days, including early closes. The comparison uses yfinance closes adjusted for dividends and splits. Intraday movements do not trigger alerts. On reconnect the worker checks the latest eligible pair only, skips days already processed and retries missing prices after 15 minutes. The follow-up study ends on the later session date. Pausing a rule stops future checks. The owner can still reopen verified completed price studies and backtests in notification history. Paused rules cannot authorize outbound delivery.
+
+The equivalent CLI rule uses a signed percentage for `lte`. POST the same JSON to `/api/inbox/rules`. After the first check, `inbox status`, `GET /api/inbox` and the Agent inbox show the last check under `rules[].check`. This includes status, last successful trading date and percentage change, next check in Unix seconds and the matching task ID when available.
+
+```bash
+vibe-trading inbox subscribe '{"source":"local","topic":"close_return_pct","symbol":"MSFT.US","operator":"lte","threshold":-3,"mode":"review","kind":"research","days":365}'
+```
+
+### Alerts on completed research and portfolio changes
+
 For example, from another terminal run
 
 ```bash
@@ -404,7 +554,7 @@ vibe-trading inbox submit '{"kind":"research","symbol":"AAPL.US","start":"2025-0
 vibe-trading inbox status
 ```
 
-Local rules evaluate completed research (first-to-last close return in percentage points), single-symbol backtests (signed drawdown in percentage points, topic `drawdown_pct`) or [weight changes on Portfolio refresh](portfolio-and-brokers.md#research-a-change-in-portfolio-weight) (`portfolio_weight_pp`). They do not poll markets. Generated jobs cannot trigger another job. The standalone actions use yfinance US daily bars, with a fixed long/cash MA20/60 backtest, 150 calendar days of warm-up, USD 100,000 and 5 bps slippage. No order tools are available to an event.
+Other local rules evaluate completed research (first-to-last close return in percentage points, topic `return_pct`), single-symbol backtests (signed drawdown in percentage points, topic `drawdown_pct`) or [weight changes on Portfolio refresh](portfolio-and-brokers.md#research-a-change-in-portfolio-weight) (`portfolio_weight_pp`). They do not poll markets. Generated jobs cannot trigger another job. The standalone actions use yfinance US daily bars, with a fixed long/cash MA20/60 backtest, 150 calendar days of warm-up, USD 100,000 and 5 bps slippage. No order tools are available to an event.
 
 Inbox research keeps the original start and end dates even when a worker runs later. Daily prices and Agent indicators use the selected instrument and source. Before computing indicators or saving a CSV, the tools require ordered, unique dates within the inclusive window and positive, finite closes. A weekend cutoff uses the last available bar without filling missing days. A short window can leave longer indicators unavailable. These checks do not establish that every session is present or that historical data has never been revised. The separate strategy backtest still uses its warm-up period.
 
